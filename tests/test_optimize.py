@@ -96,3 +96,56 @@ def test_a_multistart_vmap_matches_single_run():
     assert batch["loss"].shape == (2, 31) and batch["theta_hist"].shape == (2, 31, 4)
     np.testing.assert_allclose(batch["loss"][1], single["loss"], rtol=1e-8)
     np.testing.assert_allclose(batch["theta"][1], single["theta"], rtol=1e-8)
+
+
+# ------------------------------------------------------------------ problema B
+def test_b_setup():
+    P = opt.make_problem_b(n=N)
+    assert abs(float(P["loss"](P["q_start"])) - 1.0) < 1e-12
+    assert float(P["loss"](jnp.log(P["rho_true"]))) < 1e-25
+    assert float(opt.smoothness_penalty(P["q_start"])) == 0.0
+    assert float(opt.smoothness_penalty(jnp.log(P["rho_true"]))) > 0.0
+
+
+def test_b_gradient_matches_finite_differences():
+    """Derivada direccional de L(q) (256 incognitas) frente a diferencias
+    finitas centradas, en un punto generico (no la partida uniforme)."""
+    import jax
+
+    P = opt.make_problem_b(n=N)
+    rng = np.random.default_rng(0)
+    q = jnp.asarray(0.05 * rng.standard_normal((N, N)))
+    v = jnp.asarray(rng.standard_normal((N, N)) / N)
+    f = jax.jit(P["loss"])
+    ad = float(jnp.vdot(jax.grad(P["loss"])(q), v))
+    errs = [abs(float(f(q + h * v) - f(q - h * v)) / (2 * h) - ad) / abs(ad)
+            for h in (1e-4, 1e-5, 1e-6)]
+    assert min(errs) < 1e-6, errs
+
+
+def test_b_loss_and_density_error_decrease():
+    """La perdida baja y la densidad recuperada se acerca a la verdadera.
+    La densidad es positiva por construccion (exp)."""
+    P = opt.make_problem_b(n=N)
+    r = opt.solve_b(P, lr=0.01, iters=200)
+    print(f"B 16x16: desajuste {r['misfit'][0]:.2e} -> {r['misfit'][-1]:.2e}, "
+          f"error L2 densidad {r['err_l2'][0]:.2e} -> {r['err_l2'][-1]:.2e}")
+    assert r["misfit"][-1] < 1e-2 * r["misfit"][0]
+    assert r["err_l2"][-1] < 0.5 * r["err_l2"][0]
+    assert np.all(r["rho"] > 0.0)
+    assert r["loss"].shape == (201,) and r["err_max"].shape == (201,)
+
+
+def test_error_spectrum_is_parseval():
+    rng = np.random.default_rng(1)
+    e = rng.standard_normal((16, 16))
+    k, E = opt.error_spectrum(e)
+    np.testing.assert_allclose(E.sum(), np.sum(e * e), rtol=1e-12)
+    k, E = opt.error_spectrum(opt.mode_field(16, 3, 0))
+    assert np.argmax(E) == 3 and E[3] > 0.999 * E.sum()
+
+
+def test_time_gradient_excludes_compilation():
+    P = opt.make_problem_b(n=8, t_end=0.02)
+    t, runs = opt.time_gradient(P["loss"], P["q_start"], repeats=3)
+    assert len(runs) == 3 and 0.0 < t < 1.0  # compilar tarda varios segundos

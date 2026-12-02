@@ -20,7 +20,9 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - `src/dcfd/gradcheck.py`  funcional de coste, jax.grad y verificacion con diferencias finitas
 - `src/dcfd/cost.py`  medida de memoria y tiempo del gradiente (un proceso por medida)
 - `src/dcfd/optimize.py`  paso 4: Adam (Optax) dentro de `lax.scan`, apto para `vmap`;
-  problema A (4 parametros del pulso periodico, `theta` escalado, anchura en log)
+  problema A (4 parametros del pulso periodico, `theta` escalado, anchura en log);
+  problema B (densidad inicial completa, `rho0 = exp(q)`), espectro del hessiano
+  y coste del gradiente
 - `tests/`  pytest · `run_all.py` regenera todas las figuras en `results/`
 - `report/`  informe LaTeX y `claude_log.md` · `notebooks/`
 
@@ -45,6 +47,10 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   es ancho o esta descentrado).
 - Perdida normalizada a 1 en la partida; incognitas de orden 1; antes de
   optimizar, `optimize.gradient_table` (< 1e-6 frente a diferencias finitas).
+- Problema B: perdida pequena NO implica densidad inicial bien recuperada (el
+  hessiano tiene numero de condicion 6e5). Informar siempre de las dos cosas.
+- Adam con paso constante da saltos de la perdida cerca del minimo (B, lr = 0.01):
+  mirar el historial entero, no solo el ultimo valor.
 
 ## Soluciones de referencia
 - Sod: Riemann exacto, p* = 0.30313, u* = 0.92745 (Toro, tabla 4.2).
@@ -66,6 +72,6 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - [x] Paso 1: solver 2D + tests (Sod, convergencia, conservacion, simetria)
 - [x] Paso 2: gradiente con `jax.grad` y verificacion con diferencias finitas centradas (`src/dcfd/gradcheck.py`)
 - [x] Paso 3: checkpointing (`simulate_checkpointed`), memoria y tiempo (`src/dcfd/cost.py`)
-- [ ] Paso 4: optimizacion con Optax: pocos parametros (pulso) y campo inicial completo
+- [x] Paso 4: optimizacion con Optax: pocos parametros (pulso) y campo inicial completo (`src/dcfd/optimize.py`)
 - [ ] Paso 5: figuras finales en `run_all.py`, notebook
 - [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min

@@ -13,7 +13,7 @@ import numpy as np
 
 import dcfd  # noqa: F401
 from dcfd import cases
-from dcfd.solver import simulate_jit, time_grid
+from dcfd.solver import cfl_number, simulate_jit, time_grid
 
 OUT = ROOT / "results"
 OUT.mkdir(exist_ok=True)
@@ -201,9 +201,132 @@ def fig_opt_params():
     plt.close(fig)
 
 
+def fig_opt_field():
+    """Problema B: recuperar la densidad inicial completa (1024 incognitas).
+    Tambien mide el coste del gradiente en A y en B y, aparte, una unica
+    ejecucion con penalizacion de suavidad (repetida con un paso menor como
+    diagnostico de los saltos de la perdida). Tarda ~8 min."""
+    import json
+
+    from dcfd import optimize as opt
+
+    lr, iters, weight = 0.01, 1000, 0.1
+    P = opt.make_problem_b()
+    rho_true = np.asarray(P["rho_true"])
+    r = opt.solve_b(P, lr=lr, iters=iters)
+    Preg = opt.make_problem_b(smooth_weight=weight)
+    rr = opt.solve_b(Preg, lr=lr, iters=iters)
+    # diagnostico de los saltos de la perdida: lo mismo con un paso menor
+    lr_small = 0.003
+    rs = opt.solve_b(Preg, lr=lr_small, iters=iters)
+
+    def summary(res):
+        k, E = opt.error_spectrum(res["rho"] - rho_true)
+        m = res["misfit"]
+        return dict(misfit_final=float(m[-1]), misfit_min=float(m.min()),
+                    misfit_argmin=int(m.argmin()),
+                    err_l2_start=float(res["err_l2"][0]),
+                    err_l2_final=float(res["err_l2"][-1]),
+                    err_l2_min=float(res["err_l2"].min()),
+                    err_l2_argmin=int(res["err_l2"].argmin()),
+                    err_max_start=float(res["err_max"][0]),
+                    err_max_final=float(res["err_max"][-1]),
+                    # mayor subida de la perdida entre dos iteraciones seguidas
+                    misfit_max_jump=float((m[1:] / m[:-1]).max()),
+                    misfit_max_jump_iter=int((m[1:] / m[:-1]).argmax()) + 1,
+                    misfit=m.tolist(), loss=res["loss"].tolist(),
+                    err_l2=res["err_l2"].tolist(), err_max=res["err_max"].tolist(),
+                    rho=res["rho"].tolist(), error_spectrum=E.tolist(),
+                    error_fraction_k_ge_8=float(E[8:].sum() / E.sum()))
+
+    # por que la perdida y el error de la densidad no bajan a la vez
+    modes = [(1, 0), (4, 0), (8, 0), (12, 0), (16, 0), (1, 1), (8, 8), (12, 12), (16, 16)]
+    w, V = opt.hessian_spectrum(P)
+    eq = (np.log(r["rho"]) - np.log(rho_true)).ravel()
+    c2 = (V.T @ eq) ** 2
+    low = w < 1e-4
+    k_min, E_min = opt.error_spectrum(V[:, 0].reshape(P["n"], P["n"]))
+    out = dict(
+        n=P["n"], nsteps=P["nsteps"], dt=P["dt"], lr=lr, iters=iters,
+        rho_true=rho_true.tolist(), main=summary(r),
+        regularized=dict(weight=weight, **summary(rr)),
+        regularized_small_lr=dict(weight=weight, lr=lr_small, **summary(rs)),
+        mode_sensitivity=[dict(kx=kx, ky=ky, loss_per_energy=v)
+                          for (kx, ky), v in zip(modes, opt.mode_sensitivity(P, modes))],
+        hessian=dict(eig_max=float(w[-1]), eig_min=float(w[0]), cond=float(w[-1] / w[0]),
+                     n_eig_below_1em4=int(low.sum()),
+                     error_fraction_in_eig_below_1em4=float(c2[low].sum() / c2.sum()),
+                     least_visible_fraction_k_ge_8=float(E_min[8:].sum() / E_min.sum()),
+                     quadratic_model_loss=float(eq @ (V * w) @ V.T @ eq)),
+        cfl_final=float(cfl_number(P["final_state"](np.log(r["rho"])), P["dt"], P["d"], P["d"])))
+    (OUT / "opt_field.json").write_text(json.dumps(out, indent=1))
+
+    # coste de un gradiente: 4 incognitas (A) frente a 1024 (B), misma malla y pasos
+    PA = opt.make_problem_a(grid=(P["dt"], P["nsteps"]))
+    PA_own = opt.make_problem_a()
+    cost = []
+    for name, loss, x0, prob, unknowns in (
+            ("A", PA["loss"], PA["theta_ref"], PA, 4),
+            ("B", P["loss"], P["q_start"], P, P["n"] ** 2),
+            ("A (T = 0.2)", PA_own["loss"], PA_own["theta_ref"], PA_own, 4)):
+        t, runs = opt.time_gradient(loss, x0)
+        cost.append(dict(problem=name, unknowns=unknowns, n=prob["n"], nsteps=prob["nsteps"],
+                         t_grad=t, t_grad_per_step=t / prob["nsteps"], runs=runs))
+    (OUT / "opt_cost.json").write_text(json.dumps(cost, indent=1))
+
+    it = np.arange(iters + 1)
+    ext = (0, 1, 0, 1)
+    fig, axes = plt.subplots(1, 4, figsize=(16, 3.7))
+    ax = axes[0]
+    ax.semilogy(it, r["misfit"], label="perdida (estado final)")
+    ax.semilogy(it, r["err_l2"], label=r"error $L_2$ relativo de $\rho_0$")
+    ax.set_xlabel("iteracion de Adam")
+    ax.set_title("Perdida y error de la densidad inicial")
+    ax.legend(frameon=False, fontsize=8)
+    vmin, vmax = rho_true.min(), rho_true.max()
+    for ax, field, title in ((axes[1], rho_true, r"$\rho_0$ verdadera"),
+                             (axes[2], r["rho"], r"$\rho_0$ recuperada")):
+        im = ax.imshow(field.T, origin="lower", extent=ext, vmin=vmin, vmax=vmax, cmap="viridis")
+        fig.colorbar(im, ax=ax, fraction=0.046)
+        ax.set_title(title)
+    diff = r["rho"] - rho_true
+    lim = np.abs(diff).max()
+    im = axes[3].imshow(diff.T, origin="lower", extent=ext, vmin=-lim, vmax=lim, cmap="RdBu_r")
+    fig.colorbar(im, ax=axes[3], fraction=0.046)
+    axes[3].set_title("recuperada - verdadera")
+    for ax in axes[1:]:
+        ax.set_xlabel("x")
+        ax.set_ylabel("y")
+    fig.tight_layout()
+    fig.savefig(OUT / "opt_field.png", dpi=200)
+    plt.close(fig)
+
+    # figura aparte: una unica ejecucion con penalizacion de suavidad
+    fig, axes = plt.subplots(1, 4, figsize=(16, 3.7))
+    for ax, key, title in ((axes[0], "misfit", "Perdida (estado final)"),
+                           (axes[1], "err_l2", r"Error $L_2$ relativo de $\rho_0$")):
+        ax.semilogy(it, r[key], label="sin regularizar")
+        ax.semilogy(it, rr[key], label=f"suavidad, peso {weight}")
+        ax.semilogy(it, rs[key], ":", label=f"suavidad, lr = {lr_small}")
+        ax.set_xlabel("iteracion de Adam")
+        ax.set_title(title)
+        ax.legend(frameon=False, fontsize=8)
+    for ax, res, title in ((axes[2], r, "error, sin regularizar"),
+                           (axes[3], rr, "error, con suavidad")):
+        im = ax.imshow((res["rho"] - rho_true).T, origin="lower", extent=ext,
+                       vmin=-lim, vmax=lim, cmap="RdBu_r")
+        fig.colorbar(im, ax=ax, fraction=0.046)
+        ax.set_title(title)
+        ax.set_xlabel("x")
+        ax.set_ylabel("y")
+    fig.tight_layout()
+    fig.savefig(OUT / "opt_field_reg.png", dpi=200)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     for f in (fig_sod, fig_convergence, fig_pulse, fig_gradcheck, fig_cost,
-              fig_opt_params):
+              fig_opt_params, fig_opt_field):
         print("generando", f.__name__)
         f()
     print("figuras en", OUT)

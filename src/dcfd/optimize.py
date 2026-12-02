@@ -151,3 +151,135 @@ def converged(theta, theta_true, tol=TOL_CONVERGED):
 def final_cfl(problem, theta):
     U = problem["final_state"](theta)
     return float(cfl_number(U, problem["dt"], problem["d"], problem["d"]))
+
+
+# ------------------------------------------------------------------ problema B
+def smoothness_penalty(q):
+    """Media de los cuadrados de las diferencias entre celdas vecinas
+    (periodicas) de q. Vale 0 si q es uniforme."""
+    dx = q - jnp.roll(q, 1, axis=0)
+    dy = q - jnp.roll(q, 1, axis=1)
+    return jnp.mean(dx * dx + dy * dy)
+
+
+def make_problem_b(n=32, t_end=0.1, limiter="vanalbada", cfl=0.3,
+                   checkpoint=False, smooth_weight=0.0):
+    """Problema B (n*n incognitas): recuperar la densidad inicial completa a
+    partir del estado final, con u, v y p iniciales conocidos.
+
+    Incognita q con rho0 = exp(q) (positiva por construccion). Partida q = 0.
+        L(q) = ||U(T; q) - U_obj||^2 / ||U(T; 0) - U_obj||^2
+               + smooth_weight * smoothness_penalty(q)
+    `misfit_loss` es solo el primer termino (lo que se informa como perdida).
+    """
+    from .euler import cons_to_prim, prim_to_cons
+
+    U_true0, d = cases.smooth_state(n)
+    rho_true, u, v, p = cons_to_prim(U_true0)
+    dt, nsteps = time_grid(U_true0, t_end, d, d, cfl=cfl)
+    kw = dict(limiter=limiter, scheme=SCHEME)
+    sim = simulate_checkpointed if checkpoint else simulate
+    target = simulate(U_true0, dt, nsteps, d, d, **kw)
+
+    def initial_state(q):
+        return prim_to_cons(jnp.stack([jnp.exp(q), u, v, p]))
+
+    def final_state(q):
+        return sim(initial_state(q), dt, nsteps, d, d, **kw)
+
+    def misfit(q):
+        return jnp.sum((final_state(q) - target) ** 2)
+
+    q_start = jnp.zeros((n, n))
+    norm = float(misfit(q_start))
+
+    def misfit_loss(q):
+        return misfit(q) / norm
+
+    def loss(q):
+        return misfit_loss(q) + smooth_weight * smoothness_penalty(q)
+
+    def density_error(q):
+        """(error L2 relativo, error maximo) de la densidad inicial."""
+        e = jnp.exp(q) - rho_true
+        return jnp.sqrt(jnp.sum(e * e) / jnp.sum(rho_true * rho_true)), jnp.max(jnp.abs(e))
+
+    return dict(loss=loss, misfit_loss=misfit_loss, final_state=final_state,
+                density_error=density_error, rho_true=rho_true, q_start=q_start,
+                n=n, d=d, dt=dt, nsteps=nsteps, norm=norm, limiter=limiter,
+                smooth_weight=smooth_weight)
+
+
+def solve_b(problem, lr=0.01, iters=1000):
+    """Adam sobre el campo q. Registra en cada iteracion el desajuste del
+    estado final y el error de la densidad inicial (dos cosas distintas)."""
+    record = lambda q: (problem["misfit_loss"](q),) + problem["density_error"](q)
+    run = jax.jit(lambda q: run_adam(problem["loss"], q, lr, iters, record=record))
+    q, losses, (misfit, err_l2, err_max) = run(problem["q_start"])
+    return dict(q=np.asarray(q), rho=np.exp(np.asarray(q)), loss=np.asarray(losses),
+                misfit=np.asarray(misfit), err_l2=np.asarray(err_l2),
+                err_max=np.asarray(err_max))
+
+
+def error_spectrum(err):
+    """Reparte la energia de un campo de error (n x n) por numero de onda
+    radial |k| (en ciclos por dominio). Devuelve (k, energia[k]), con
+    sum(energia) = sum(err^2) (Parseval)."""
+    n = err.shape[0]
+    E = np.abs(np.fft.fft2(err)) ** 2 / (n * n)
+    f = np.fft.fftfreq(n, d=1.0 / n)
+    k = np.rint(np.hypot(*np.meshgrid(f, f, indexing="ij"))).astype(int)
+    return np.arange(k.max() + 1), np.bincount(k.ravel(), weights=E.ravel())
+
+
+
+def mode_field(n, kx, ky):
+    """Modo de Fourier real (n x n) de amplitud 1 con kx, ky ciclos por dominio,
+    evaluado en los INDICES de celda. kx = n/2 es el diente de sierra (-1)^i y
+    kx = ky = n/2 el tablero de ajedrez (-1)^(i+j)."""
+    i, j = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+    return np.cos(2.0 * np.pi * (kx * i + ky * j) / n)
+
+
+def mode_sensitivity(problem, modes, amp=1e-3):
+    """Cuanto "ve" la perdida un error de la densidad inicial en cada modo:
+    desajuste normalizado del estado final dividido por la energia del error,
+        L(q_verdadero + dq) / sum((rho - rho_verdadera)^2).
+    Cuanto menor, peor determinado queda ese modo por el estado final."""
+    f = jax.jit(problem["misfit_loss"])
+    rho_true = np.asarray(problem["rho_true"])
+    out = []
+    for kx, ky in modes:
+        rho = rho_true + amp * mode_field(problem["n"], kx, ky)
+        out.append(float(f(jnp.log(jnp.asarray(rho)))) / float(np.sum((rho - rho_true) ** 2)))
+    return out
+
+
+
+def hessian_spectrum(problem):
+    """Autovalores y autovectores del hessiano de la perdida en la solucion
+    verdadera, H = J^T J / norma, con J = d U(T) / d q (jacobiano completo,
+    modo directo). Alli el residuo es 0, asi que H es exacto y cerca de la
+    solucion L(q) ~ (q - q_v)^T H (q - q_v): un autovalor pequeno es una
+    direccion de la densidad inicial que el estado final casi no distingue.
+    Solo para mallas pequenas (J tiene 4 n^2 x n^2 elementos)."""
+    n = problem["n"]
+    q_true = jnp.log(problem["rho_true"])
+    J = np.asarray(jax.jit(jax.jacfwd(problem["final_state"]))(q_true)).reshape(4 * n * n, n * n)
+    return np.linalg.eigh(J.T @ J / problem["norm"])
+
+
+# ----------------------------------------------------------------------- coste
+def time_gradient(loss, x, repeats=5):
+    """Tiempo de UNA evaluacion de jax.grad ya compilada (mediana de
+    `repeats`, tras una llamada de calentamiento que no se cuenta)."""
+    import time
+
+    g = jax.jit(jax.grad(loss))
+    jax.block_until_ready(g(x))
+    runs = []
+    for _ in range(repeats):
+        t0 = time.perf_counter()
+        jax.block_until_ready(g(x))
+        runs.append(time.perf_counter() - t0)
+    return float(np.median(runs)), runs
