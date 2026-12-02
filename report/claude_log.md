@@ -15,6 +15,7 @@
 | 2026-12-02 | Paso 4, problema B: informar de la perdida y del error de la densidad recuperada | Un primer resumen hecho solo con los valores de la ultima iteracion, del que salia que la ejecucion con suavidad "tiene mas perdida (2.2e-6) pero menos error (1.7e-4)" que la principal | Enganoso: la iteracion 1000 de la ejecucion regularizada cae en medio de un salto de la perdida (x2.4 por iteracion desde la 990). Antes del salto tenia MENOS perdida (7.0e-9, iteracion 979) y mucho menos error (1.5e-5, iteracion 987) que la principal. La ejecucion principal tiene otro salto (x5.1 en la iteracion 869), del que se recupera | Al mirar `results/opt_field.png` y `opt_field_reg.png` en vez de fiarse de los numeros finales | `opt_field.json` guarda final, minimo e iteracion del minimo y el mayor salto; ejecucion de diagnostico con lr = 0.003, sin saltos (mayor cociente entre iteraciones 0.998). La causa (paso constante de Adam cerca del minimo) es una hipotesis compatible con ese diagnostico, no esta demostrada |
 | 2026-12-02 | Paso 4, problema B: explicar por que perdida y error de la densidad no bajan a la vez | Explicacion dada en el plan: "el esquema disipa las escalas cercanas al tamano de celda, asi que la perdida casi no las ve" | Solo a medias: un modo de Fourier puro de escala de malla se ve entre 8 y 34 veces menos que uno de gran escala, lo que no basta para explicar que el error que queda se vea 4500 veces menos (2.1e-5 frente a 9.8e-2 de perdida por unidad de energia). Lo que queda no son modos puros sino combinaciones: el hessiano tiene numero de condicion 6.4e5 y el 97.7 % del error esta en sus 73 direcciones menos visibles (de 1024), que son de escala de malla (99.98 % de su energia en longitudes de onda <= 4 celdas) | `mode_sensitivity` y `hessian_spectrum` en `results/opt_field.json` | La explicacion del informe se apoya en el espectro del hessiano, no en la disipacion modo a modo |
 | 2026-12-02 | Paso 4: 8 partidas en paralelo con `jax.vmap` | Se presento `vmap` como la forma de lanzar las 8 optimizaciones "en paralelo" | En CPU no ahorra casi nada: 465 s las 8 juntas frente a 74 s una sola (8 x 74 = 592 s, solo 1.27 veces mas rapido) | Cronometrando las dos ejecuciones | Ninguno; se anota para no prometer en el informe una aceleracion que no hay en esta maquina |
+| 2026-12-02 | Paso 4, ajuste: Adam con paso decreciente (`optax.cosine_decay_schedule`) en el problema B | Al dar el resultado con paso constante se atribuyeron los saltos de la perdida al paso constante "como hipotesis", y se dio a entender que un paso decreciente seria una mejora sin mas | Media verdad: los saltos SI desaparecen (mayor subida entre iteraciones 1.01, frente a 5.1 y 2.4), pero la ejecucion sin regularizar acaba PEOR con el mismo numero de iteraciones: perdida 2.4e-7 frente a 2.7e-8 y error L2 de la densidad 2.3e-3 frente a 1.1e-3, porque el paso medio es la mitad. Solo la ejecucion con suavidad mejora (1.5e-4 frente a 1.7e-4 al final) | `results/opt_field.json`: bloques `main`/`regularized` (coseno) frente a `constant_lr` | Coseno como configuracion principal (historial sin saltos, el valor final es representativo); las ejecuciones de paso constante se conservan en el JSON y en `opt_field_reg.png` para comparar |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -74,41 +75,45 @@ Malla 32 x 32, T = 0.2 (62 pasos, CFL final 0.28), split, Adam lr = 0.02, 400 it
 
 ### Paso 4, problema B (`results/opt_field.json`)
 Malla 32 x 32 (1024 incognitas), T = 0.1 (39 pasos, CFL final 0.30), van Albada,
-split, Adam lr = 0.01, 1000 iteraciones, partida rho = 1. Sin checkpointing
-(39 pasos no lo justifican).
+split, Adam con paso coseno de 0.01 a 0 en 1000 iteraciones, partida rho = 1.
+Sin checkpointing (39 pasos no lo justifican).
 
-| Ejecucion | Perdida final (minima) | Error L2 de rho0: inicio -> final (minimo) | Error maximo final |
-|---|---|---|---|
-| sin regularizar | 2.7e-8 (2.7e-8) | 9.95e-2 -> 1.10e-3 (1.10e-3) | 7.7e-3 |
-| suavidad, peso 0.1 | 2.2e-6 (7.0e-9, it. 979) | 9.95e-2 -> 1.74e-4 (1.47e-5, it. 987) | 2.6e-3 |
-| suavidad, lr = 0.003 | 9.5e-9 (9.5e-9) | 9.95e-2 -> 9.53e-5 (9.53e-5) | 6.6e-4 |
+| Ejecucion | Perdida final | Error L2 de rho0: inicio -> final | Error maximo final | Mayor subida entre iteraciones |
+|---|---|---|---|---|
+| coseno, sin regularizar (principal) | 2.4e-7 | 9.95e-2 -> 2.34e-3 | 1.5e-2 | x1.01 (it. 23) |
+| coseno, suavidad peso 0.1 | 1.0e-8 | 9.95e-2 -> 1.52e-4 | 1.9e-3 | x1.01 (it. 23) |
+| constante, sin regularizar | 2.7e-8 | 9.95e-2 -> 1.10e-3 | 7.7e-3 | x5.1 (it. 869) |
+| constante, suavidad peso 0.1 | 2.2e-6 (minimo 7.0e-9, it. 979) | 9.95e-2 -> 1.74e-4 (minimo 1.47e-5, it. 987) | 2.6e-3 | x2.4 (it. 995) |
 
-- Sin regularizar: la perdida baja 7.6 ordenes de magnitud y el error de la
-  densidad solo 90 veces. El 99.8 % de la energia del error final esta en
-  longitudes de onda <= 4 celdas; el error inicial estaba entero en la escala
-  del dominio.
+- Con paso coseno no hay saltos: perdida y error decrecen de forma monotona
+  salvo una oscilacion del 1 % en la iteracion 23.
+- Principal: la perdida baja 6.6 ordenes de magnitud y el error de la densidad
+  42 veces. El 99.5 % de la energia del error final esta en longitudes de onda
+  <= 4 celdas; el error inicial estaba entero en la escala del dominio.
 - Hessiano en la solucion: autovalores entre 2.8e-7 y 0.18 (condicion 6.4e5);
-  73 autovalores por debajo de 1e-4 contienen el 97.7 % del error final.
-- El modelo cuadratico predice una perdida de 3.3e-7 para el error final; la
-  real es 2.7e-8 (12 veces menos): el error (1e-3) no es pequeno frente a la
-  escala sqrt(eps) = 1e-4 del limitador, asi que la aproximacion cuadratica es
-  solo orientativa.
-- Tests rapidos a 16 x 16, 200 iteraciones: perdida 1 -> 8.5e-7, error L2
-  9.95e-2 -> 9.3e-4; pasan con las cotas fijadas antes de ejecutar.
+  los 73 autovalores por debajo de 1e-4 contienen el 91.5 % del error final
+  (97.7 % en la ejecucion de paso constante).
+- El modelo cuadratico predice una perdida de 3.0e-6 para el error final; la
+  real es 2.4e-7 (12 veces menos): el error no es pequeno frente a la escala
+  sqrt(eps) = 1e-4 del limitador, asi que la aproximacion cuadratica es solo
+  orientativa.
+- Tests rapidos a 16 x 16, 200 iteraciones: pasan con las cotas fijadas antes
+  del cambio de paso (no se han tocado).
 
 ### Coste de un gradiente (`results/opt_cost.json`, malla 32 x 32, mediana de 5)
 | Problema | Incognitas | Pasos | Tiempo (ms) | ms por paso |
 |---|---|---|---|---|
-| A | 4 | 39 | 120.4 | 3.09 |
-| B | 1024 | 39 | 122.2 | 3.13 |
-| A (T = 0.2) | 4 | 62 | 195.5 | 3.15 |
+| A | 4 | 39 | 117.5 | 3.01 |
+| B | 1024 | 39 | 123.5 | 3.17 |
+| A (T = 0.2) | 4 | 62 | 186.5 | 3.01 |
 
-Con 256 veces mas incognitas el gradiente tarda un 1.5 % mas.
+Con 256 veces mas incognitas el gradiente tarda un 5 % mas (1.5 % en la medida
+anterior: la diferencia entre A y B es del orden del ruido de la medida).
 
 ### Predicciones del plan del paso 4
 Cumplidas: gradiente de A < 1e-6 (6.9e-10); A recupera los parametros en 400
 iteraciones; convergen 6-8 de las 8 partidas (8); la perdida de B baja al menos
-4 ordenes (7.6); el error de la densidad baja mucho menos que la perdida; el
-tiempo del gradiente de A y B difiere menos de un 20 % (1.5 %); van Leer
+4 ordenes (7.6 con paso constante, 6.6 con coseno); el error de la densidad baja mucho menos que la perdida; el
+tiempo del gradiente de A y B difiere menos de un 20 % (1.5 % y 5 %); van Leer
 converge igual que van Albada. No cumplida: la del gradiente con van Leer
 (entrada de la tabla).

@@ -1,7 +1,7 @@
 # Tarea 15 — CFD diferenciable con JAX
 
 Trabajo individual de la asignatura "CFD con LLMs" (prof. Pedro Velarde, UPM).
-Entrega: 7 de diciembre de 2026.
+Entrega: 9 de diciembre de 2026 a las 23:59.
 
 ## Objetivo
 Derivar con `jax.grad` a traves de un solver de volumenes finitos de Euler 2D
@@ -49,8 +49,10 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   optimizar, `optimize.gradient_table` (< 1e-6 frente a diferencias finitas).
 - Problema B: perdida pequena NO implica densidad inicial bien recuperada (el
   hessiano tiene numero de condicion 6e5). Informar siempre de las dos cosas.
-- Adam con paso constante da saltos de la perdida cerca del minimo (B, lr = 0.01):
-  mirar el historial entero, no solo el ultimo valor.
+- Problema B: Adam con paso coseno (`optax.cosine_decay_schedule`, por defecto en
+  `solve_b`). Con paso constante la perdida da saltos cerca del minimo; con
+  coseno no, pero sin regularizar acaba algo peor en las mismas iteraciones.
+  Mirar siempre el historial entero, no solo el ultimo valor.
 
 ## Soluciones de referencia
 - Sod: Riemann exacto, p* = 0.30313, u* = 0.92745 (Toro, tabla 4.2).

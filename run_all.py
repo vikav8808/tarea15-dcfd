@@ -204,8 +204,8 @@ def fig_opt_params():
 def fig_opt_field():
     """Problema B: recuperar la densidad inicial completa (1024 incognitas).
     Tambien mide el coste del gradiente en A y en B y, aparte, una unica
-    ejecucion con penalizacion de suavidad (repetida con un paso menor como
-    diagnostico de los saltos de la perdida). Tarda ~8 min."""
+    ejecucion con penalizacion de suavidad. Adam con paso decreciente (coseno);
+    las dos ejecuciones se repiten con paso constante para comparar. Tarda ~9 min."""
     import json
 
     from dcfd import optimize as opt
@@ -213,12 +213,13 @@ def fig_opt_field():
     lr, iters, weight = 0.01, 1000, 0.1
     P = opt.make_problem_b()
     rho_true = np.asarray(P["rho_true"])
+    # paso decreciente (coseno): es la configuracion principal
     r = opt.solve_b(P, lr=lr, iters=iters)
     Preg = opt.make_problem_b(smooth_weight=weight)
     rr = opt.solve_b(Preg, lr=lr, iters=iters)
-    # diagnostico de los saltos de la perdida: lo mismo con un paso menor
-    lr_small = 0.003
-    rs = opt.solve_b(Preg, lr=lr_small, iters=iters)
+    # comparacion: las mismas dos ejecuciones con paso constante (dan saltos)
+    rc = opt.solve_b(P, lr=lr, iters=iters, schedule="constant")
+    rrc = opt.solve_b(Preg, lr=lr, iters=iters, schedule="constant")
 
     def summary(res):
         k, E = opt.error_spectrum(res["rho"] - rho_true)
@@ -248,9 +249,10 @@ def fig_opt_field():
     k_min, E_min = opt.error_spectrum(V[:, 0].reshape(P["n"], P["n"]))
     out = dict(
         n=P["n"], nsteps=P["nsteps"], dt=P["dt"], lr=lr, iters=iters,
+        schedule="cosine_decay_schedule(lr, iters)",
         rho_true=rho_true.tolist(), main=summary(r),
         regularized=dict(weight=weight, **summary(rr)),
-        regularized_small_lr=dict(weight=weight, lr=lr_small, **summary(rs)),
+        constant_lr=dict(main=summary(rc), regularized=dict(weight=weight, **summary(rrc))),
         mode_sensitivity=[dict(kx=kx, ky=ky, loss_per_energy=v)
                           for (kx, ky), v in zip(modes, opt.mode_sensitivity(P, modes))],
         hessian=dict(eig_max=float(w[-1]), eig_min=float(w[0]), cond=float(w[-1] / w[0]),
@@ -305,12 +307,13 @@ def fig_opt_field():
     fig, axes = plt.subplots(1, 4, figsize=(16, 3.7))
     for ax, key, title in ((axes[0], "misfit", "Perdida (estado final)"),
                            (axes[1], "err_l2", r"Error $L_2$ relativo de $\rho_0$")):
-        ax.semilogy(it, r[key], label="sin regularizar")
-        ax.semilogy(it, rr[key], label=f"suavidad, peso {weight}")
-        ax.semilogy(it, rs[key], ":", label=f"suavidad, lr = {lr_small}")
+        ax.semilogy(it, rc[key], ":", color="C0", lw=1, label="sin regularizar, paso constante")
+        ax.semilogy(it, rrc[key], ":", color="C1", lw=1, label="suavidad, paso constante")
+        ax.semilogy(it, r[key], color="C0", label="sin regularizar, paso coseno")
+        ax.semilogy(it, rr[key], color="C1", label=f"suavidad (peso {weight}), paso coseno")
         ax.set_xlabel("iteracion de Adam")
         ax.set_title(title)
-        ax.legend(frameon=False, fontsize=8)
+        ax.legend(frameon=False, fontsize=7)
     for ax, res, title in ((axes[2], r, "error, sin regularizar"),
                            (axes[3], rr, "error, con suavidad")):
         im = ax.imshow((res["rho"] - rho_true).T, origin="lower", extent=ext,

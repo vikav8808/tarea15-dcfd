@@ -88,6 +88,7 @@ def make_problem_a(n=32, t_end=0.2, phys_true=PHYS_TRUE, phys_ref=PHYS_START,
 # ------------------------------------------------------------------ optimizar
 def run_adam(loss, x0, lr, iters, record=lambda x: x):
     """Adam (Optax) dentro de lax.scan: funcion pura, compilable y apta para vmap.
+    `lr` puede ser un numero (paso constante) o un schedule de Optax.
 
     Devuelve (x_final, perdidas, registro). perdidas[k] y registro[k] son los
     valores ANTES de la iteracion k (k = 0 es la partida); el ultimo elemento,
@@ -210,11 +211,22 @@ def make_problem_b(n=32, t_end=0.1, limiter="vanalbada", cfl=0.3,
                 smooth_weight=smooth_weight)
 
 
-def solve_b(problem, lr=0.01, iters=1000):
+def solve_b(problem, lr=0.01, iters=1000, schedule="cosine"):
     """Adam sobre el campo q. Registra en cada iteracion el desajuste del
-    estado final y el error de la densidad inicial (dos cosas distintas)."""
+    estado final y el error de la densidad inicial (dos cosas distintas).
+
+    schedule = "cosine": el paso decrece de `lr` a 0 a lo largo de `iters`
+    iteraciones (optax.cosine_decay_schedule). Con paso constante
+    (schedule = "constant") la perdida da saltos cerca del minimo.
+    """
+    if schedule == "cosine":
+        step = optax.cosine_decay_schedule(lr, iters)
+    elif schedule == "constant":
+        step = lr
+    else:
+        raise ValueError(f"schedule desconocido: {schedule}")
     record = lambda q: (problem["misfit_loss"](q),) + problem["density_error"](q)
-    run = jax.jit(lambda q: run_adam(problem["loss"], q, lr, iters, record=record))
+    run = jax.jit(lambda q: run_adam(problem["loss"], q, step, iters, record=record))
     q, losses, (misfit, err_l2, err_max) = run(problem["q_start"])
     return dict(q=np.asarray(q), rho=np.exp(np.asarray(q)), loss=np.asarray(losses),
                 misfit=np.asarray(misfit), err_l2=np.asarray(err_l2),
