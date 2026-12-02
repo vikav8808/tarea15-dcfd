@@ -9,6 +9,9 @@
 | 2026-12-02 | Paso 2: test del requisito "error del gradiente < 1e-6" | Un test que exigia < 1e-6 en derivadas direccionales aleatorias, suponiendo que el error de las diferencias finitas centradas baja como O(h^2) | El supuesto es falso para este esquema: el error baja como O(h) (min/max/where de HLLC lo hacen derivable solo a trozos) y una direccion aleatoria solo proyecta ~1/32 del gradiente, asi que el mejor error alcanzable se queda entre 1e-9 y ~6e-7 segun la direccion: margen insuficiente | Estudio de convergencia de la derivada direccional para h entre 1e-4 y 3e-7 en las dos variantes del esquema | El requisito se comprueba con el gradiente completo (norma) y con la direccion del gradiente; las direcciones aleatorias se documentan con cota 1e-5 |
 | 2026-12-02 | Paso 3: checkpointing del gradiente (`scan` anidado + `jax.checkpoint`) | `simulate_checkpointed` y, en su docstring, la prediccion de que la memoria O(sqrt(nsteps)) se paga con "aproximadamente una simulacion directa adicional" de tiempo | La medida lo desmiente: con checkpointing el gradiente no tarda mas sino MENOS, entre 0.6 y 1.0 simulaciones directas menos (5-10 % mas rapido) en los cuatro tamanos medidos. La prediccion contaba solo el recalculo y no el coste de escribir y leer los intermedios de todos los pasos | `results/cost.json` (n=64, 32-256 pasos, un proceso por configuracion): t_grad_ckpt / t_grad = 0.92, 0.94, 0.90, 0.95 | Docstring corregido con el dato medido; el informe usara los tiempos de `cost.json`, no la estimacion |
 | 2026-12-02 | Paso 3: cuanto cuesta el gradiente frente a una simulacion | La prediccion de que `jax.grad` costaria entre 2 y 4 simulaciones directas (regla habitual del modo inverso) | La medida da 10.5-10.8 simulaciones (9.5-10.3 con checkpointing), unas 3 veces por encima del limite superior predicho. La regla 2-4 cuenta operaciones aritmeticas, no el trasiego de memoria de los intermedios de `lax.scan` | `results/cost.json`: t_grad / t_forward = 10.72, 10.54, 10.48, 10.82 para 32, 64, 128 y 256 pasos | Ninguna cifra de coste se da ya sin medir; el entregable de coste sale de `cost.json` |
+| 2026-12-02 | Paso 4: plan de la optimizacion (problema A) | Un plan que usaba `cases.pressure_pulse` (gaussiana sin periodizar) en un dominio periodico, con partidas de centro hasta 0.3 y anchura hasta 0.16 | El pulso no es periodico: con centro 0.3 y anchura 0.16 queda un salto de presion en el borde del dominio, que el esquema ve como una discontinuidad que depende de los parametros que se optimizan | Revision del plan por la autora antes de escribir codigo | Caso nuevo `cases.periodic_pulse` (exp de cosenos, periodico y suave, tiende a la gaussiana); `test_periodic_pulse_*` comprueban la periodicidad y que el caso antiguo si tiene salto |
+| 2026-12-02 | Paso 4: plan de la optimizacion (problema A) | Optimizar la anchura directamente y contar "anchura negativa" como partida no convergida | El pulso depende de anchura^2: w y -w son el mismo pulso, asi que el signo no es criterio de nada y la incognita tenia dos valores equivalentes | Revision del plan por la autora | Se optimiza log(anchura / 0.1); la amplitud, directa |
+| 2026-12-02 | Paso 4: comparar van Albada y van Leer en el problema A (prediccion pedida antes de ejecutar) | Prediccion: "con van Leer la verificacion del gradiente quedara por encima de 1e-6" | Desmentida: el gradiente de los 4 parametros coincide con diferencias finitas a 7.9e-10 con van Leer (6.9e-10 con van Albada). Los parametros solo mueven la presion y la velocidad inicial es 0 para cualquier valor, asi que la perdida no cruza el pico del limitador al variarlos. Si se nota en la convergencia de las diferencias finitas: irregular con van Leer (2.0e-6 con h=1e-5), O(h^2) limpio con van Albada | `results/opt_params.json`, campo `gradcheck` de cada limitador | Ninguno en el codigo; la segunda mitad de la prediccion (misma convergencia de Adam) si se cumplio: 1 % en la iteracion 80 (van Leer) y 81 (van Albada) |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -50,3 +53,18 @@ de la base del proceso (1239 MB):
   eso el gradiente sin checkpointing tampoco se ve con 32 pasos.
 - Compilacion: 1.2 s la simulacion, 10.4-10.6 s el gradiente, 11.4-15.3 s el
   gradiente con checkpointing.
+
+### Paso 4, problema A (`results/opt_params.json`, `results/opt_multistart.json`)
+Malla 32 x 32, T = 0.2 (62 pasos, CFL final 0.28), split, Adam lr = 0.02, 400 iteraciones.
+- Gradiente (4 componentes) frente a diferencias finitas centradas en la
+  partida: 6.9e-10 (van Albada), 7.9e-10 (van Leer). Requisito < 1e-6.
+- Partida del enunciado, van Albada: perdida 1 -> 2.8e-19; los 4 parametros a
+  menos del 1 % desde la iteracion 81; error escalado final 8.1e-11.
+- Lo mismo con van Leer: perdida 1 -> 9.4e-19; 1 % desde la iteracion 80;
+  error final 6.1e-10. No se aprecia diferencia de convergencia.
+- 8 partidas (semillas 0-7, `vmap`, con checkpointing): convergen 8 de 8 con el
+  criterio del 1 %; peor error escalado final 7.7e-9. Tiempo: 465 s las 8
+  juntas frente a 74 s una sola: en CPU `vmap` no acelera (6.3 veces el coste
+  de una para 8 optimizaciones).
+- Tests rapidos a 16 x 16 con anchura verdadera 0.20 (3.2 celdas): pasan con
+  las cotas fijadas antes de ejecutar (1 %, perdida < 1e-6 de la inicial).

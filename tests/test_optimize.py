@@ -1,0 +1,98 @@
+"""Paso 4: optimizacion a traves del solver. Tests rapidos en malla 16 x 16."""
+import jax.numpy as jnp
+import numpy as np
+
+import dcfd  # noqa: F401
+from dcfd import cases
+from dcfd import optimize as opt
+
+N = 16
+# En 16 x 16 la celda mide 0.0625: una anchura de 0.20 son 3.2 celdas (resuelta).
+PHYS_TRUE_16 = (0.5, 0.55, 0.45, 0.20)
+PHYS_START_16 = (0.3, 0.45, 0.55, 0.28)
+
+
+# ------------------------------------------------------------ pulso periodico
+def test_periodic_pulse_is_periodic():
+    """Desplazar el centro un periodo no cambia nada, y desplazarlo k celdas
+    equivale a rotar el campo k celdas (invariancia por traslacion en el toro,
+    que solo se cumple si no hay salto en el borde)."""
+    n, kw = 32, dict(amp=0.5, width=0.16)
+    d = 1.0 / n
+    a = np.asarray(cases.periodic_pulse(n, x0=0.3, y0=0.7, **kw)[0])
+    b = np.asarray(cases.periodic_pulse(n, x0=1.3, y0=-0.3, **kw)[0])
+    np.testing.assert_allclose(a, b, rtol=1e-13, atol=1e-13)
+    c = np.asarray(cases.periodic_pulse(n, x0=0.3 + 20 * d, y0=0.7 + 13 * d, **kw)[0])
+    np.testing.assert_allclose(c, np.roll(a, (20, 13), axis=(1, 2)), rtol=1e-12, atol=1e-12)
+
+
+def test_periodic_pulse_has_no_jump_at_the_boundary():
+    """Caso que motivo el cambio: centro 0.3 y anchura 0.16. El salto de
+    presion a traves del borde periodico no supera al mayor salto entre celdas
+    vecinas del interior; con pressure_pulse (gaussiana truncada) si lo supera."""
+    n, kw = 32, dict(amp=0.5, width=0.16, x0=0.3, y0=0.3)
+
+    def jumps(U):
+        E = np.asarray(U[3])  # gas en reposo: E = p / (gamma - 1)
+        return np.abs(E[0] - E[-1]).max(), np.abs(np.diff(E, axis=0)).max()
+
+    edge, inner = jumps(cases.periodic_pulse(n, **kw)[0])
+    assert edge <= inner
+    edge_old, inner_old = jumps(cases.pressure_pulse(n, **kw)[0])
+    assert edge_old > inner_old
+
+
+def test_periodic_pulse_tends_to_gaussian_and_is_even_in_width():
+    n = 64
+    a = np.asarray(cases.periodic_pulse(n, width=0.03)[0])
+    g = np.asarray(cases.pressure_pulse(n, width=0.03)[0])
+    assert np.abs(a - g).max() < 5e-3
+    m = np.asarray(cases.periodic_pulse(n, width=-0.03)[0])
+    np.testing.assert_array_equal(a, m)
+
+
+def test_theta_roundtrip():
+    theta = opt.to_theta(opt.PHYS_TRUE)
+    np.testing.assert_allclose(opt.to_phys(theta), opt.PHYS_TRUE, rtol=1e-14)
+    assert np.all(np.abs(np.asarray(theta)) < 2.0)  # incognitas de orden 1
+
+
+# ------------------------------------------------------------------ problema A
+def _problem_a(**kw):
+    return opt.make_problem_a(n=N, phys_true=PHYS_TRUE_16, phys_ref=PHYS_START_16, **kw)
+
+
+def test_a_loss_is_one_at_start_and_zero_at_truth():
+    P = _problem_a()
+    assert abs(float(P["loss"](P["theta_ref"])) - 1.0) < 1e-12
+    assert float(P["loss"](P["theta_true"])) < 1e-25
+
+
+def test_a_gradient_matches_finite_differences():
+    """Verificacion previa a optimizar: gradiente completo (4 componentes)
+    frente a diferencias finitas centradas, error relativo < 1e-6."""
+    P = _problem_a()
+    g, table = opt.gradient_table(P["loss"], P["theta_ref"])
+    assert table[:, 1].min() < 1e-6, f"g={g}\n{table}"
+
+
+def test_a_recovers_parameters():
+    """Adam recupera los 4 parametros al 1 % y la perdida baja."""
+    P = _problem_a()
+    r = opt.solve_a(P, P["theta_ref"], lr=0.02, iters=400)
+    assert r["loss"][-1] < 1e-6 * r["loss"][0]
+    err = np.abs(r["theta"] - np.asarray(P["theta_true"]))
+    print(f"A 16x16: perdida final {r['loss'][-1]:.2e}, error escalado maximo {err.max():.2e}")
+    assert opt.converged(r["theta"], P["theta_true"]), f"error escalado: {err}"
+    assert opt.final_cfl(P, jnp.asarray(r["theta"])) < 1.0
+
+
+def test_a_multistart_vmap_matches_single_run():
+    """vmap sobre la partida = ejecutar cada optimizacion por separado."""
+    P = _problem_a()
+    starts = opt.sample_starts([0, 1], box=((0.3, 0.7), (0.4, 0.7), (0.3, 0.6), (0.15, 0.30)))
+    batch = opt.solve_a_multistart(P, starts, iters=30)
+    single = opt.solve_a(P, starts[1], iters=30)
+    assert batch["loss"].shape == (2, 31) and batch["theta_hist"].shape == (2, 31, 4)
+    np.testing.assert_allclose(batch["loss"][1], single["loss"], rtol=1e-8)
+    np.testing.assert_allclose(batch["theta"][1], single["theta"], rtol=1e-8)

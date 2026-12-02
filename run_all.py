@@ -128,8 +128,82 @@ def fig_cost():
     plt.close(fig)
 
 
+def fig_opt_params():
+    """Problema A: recuperar los 4 parametros del pulso. Tarda ~10 min
+    (la mayor parte, las 8 partidas en paralelo con vmap)."""
+    import json
+
+    from dcfd import optimize as opt
+
+    lr, iters = 0.02, 400
+    names = ("amplitud", "$x_0$", "$y_0$", "anchura")
+    out = dict(lr=lr, iters=iters, phys_true=list(opt.PHYS_TRUE),
+               phys_start=list(opt.PHYS_START), tol=opt.TOL_CONVERGED, runs={})
+    for lim in ("vanalbada", "vanleer"):
+        P = opt.make_problem_a(limiter=lim)
+        g, table = opt.gradient_table(P["loss"], P["theta_ref"])
+        r = opt.solve_a(P, P["theta_ref"], lr=lr, iters=iters)
+        err = np.abs(r["theta_hist"] - np.asarray(P["theta_true"])).max(axis=1)
+        inside = err < opt.TOL_CONVERGED
+        out["runs"][lim] = dict(
+            n=P["n"], nsteps=P["nsteps"], dt=P["dt"],
+            gradcheck=[list(map(float, row)) for row in table], grad_ad=g.tolist(),
+            loss=r["loss"].tolist(), theta_hist=r["theta_hist"].tolist(),
+            phys_final=np.asarray(opt.to_phys(r["theta"])).tolist(),
+            scaled_error_final=float(err[-1]),
+            converged=bool(opt.converged(r["theta"], P["theta_true"])),
+            # primera iteracion a partir de la cual el error no vuelve a pasar del 1 %
+            iter_within_tol=int(len(err) - np.argmin(inside[::-1])) if inside[-1] else None,
+            cfl_final=opt.final_cfl(P, r["theta"]))
+    (OUT / "opt_params.json").write_text(json.dumps(out, indent=1))
+
+    seeds = list(range(8))
+    P = opt.make_problem_a(checkpoint=True)
+    starts = opt.sample_starts(seeds)
+    m = opt.solve_a_multistart(P, starts, lr=lr, iters=iters)
+    ok = opt.converged(m["theta"], P["theta_true"])
+    multi = dict(lr=lr, iters=iters, seeds=seeds, box=[list(b) for b in opt.BOX],
+                 n_converged=int(ok.sum()), converged=ok.tolist(),
+                 phys_start=np.asarray(opt.to_phys(starts)).tolist(),
+                 phys_final=np.asarray(opt.to_phys(m["theta"])).tolist(),
+                 scaled_error_final=np.abs(m["theta"] - np.asarray(P["theta_true"])).max(axis=1).tolist(),
+                 cfl_final=[opt.final_cfl(P, t) for t in m["theta"]],
+                 loss=m["loss"].tolist(), theta_hist=m["theta_hist"].tolist())
+    (OUT / "opt_multistart.json").write_text(json.dumps(multi, indent=1))
+
+    fig, (a1, a2, a3) = plt.subplots(1, 3, figsize=(13.5, 3.9))
+    it = np.arange(iters + 1)
+    floor = 1e-20  # la perdida llega a redondeo: se recorta para la escala log
+    for lim, style in (("vanalbada", "-"), ("vanleer", "--")):
+        a1.semilogy(it, np.maximum(out["runs"][lim]["loss"], floor), style, label=lim)
+    a1.set_xlabel("iteracion de Adam")
+    a1.set_ylabel("perdida normalizada (1 en la partida)")
+    a1.set_title("Perdida, partida del enunciado")
+    a1.legend(frameon=False)
+    hist = np.asarray(opt.to_phys(np.asarray(out["runs"]["vanalbada"]["theta_hist"])))
+    for k, name in enumerate(names):
+        a2.plot(it, hist[:, k] / opt.PHYS_TRUE[k], label=name)
+    a2.axhline(1.0, color="k", lw=0.8, ls=":")
+    a2.set_xlabel("iteracion de Adam")
+    a2.set_ylabel("parametro / valor verdadero")
+    a2.set_title("Historial de parametros (van Albada)")
+    a2.legend(frameon=False, ncol=2)
+    for k, seed in enumerate(seeds):
+        e = np.abs(m["theta_hist"][k] - np.asarray(P["theta_true"])).max(axis=1)
+        a3.semilogy(it, np.maximum(e, 1e-12), lw=1, label=f"semilla {seed}")
+    a3.axhline(opt.TOL_CONVERGED, color="k", lw=0.8, ls="--")
+    a3.set_xlabel("iteracion de Adam")
+    a3.set_ylabel("error maximo de los parametros escalados")
+    a3.set_title(f"8 partidas (vmap): convergen {int(ok.sum())} de 8")
+    a3.legend(frameon=False, fontsize=7, ncol=2)
+    fig.tight_layout()
+    fig.savefig(OUT / "opt_params.png", dpi=200)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
-    for f in (fig_sod, fig_convergence, fig_pulse, fig_gradcheck, fig_cost):
+    for f in (fig_sod, fig_convergence, fig_pulse, fig_gradcheck, fig_cost,
+              fig_opt_params):
         print("generando", f.__name__)
         f()
     print("figuras en", OUT)

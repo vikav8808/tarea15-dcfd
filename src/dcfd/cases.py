@@ -89,3 +89,28 @@ def smooth_state(n, amp=1.0):
     v = -0.20 + amp * 0.15 * jnp.cos(k * (2.0 * X - Y) + 1.3)
     p = 1.0 + amp * 0.10 * jnp.sin(k * (X - Y) + 2.1)
     return prim_to_cons(jnp.stack([rho, u, v, p])), d
+
+
+def periodic_pulse_pressure(X, Y, amp, width, x0, y0):
+    """p = 1 + amp * exp((cos(2 pi (X-x0)) + cos(2 pi (Y-y0)) - 2) / (2 pi w)^2).
+
+    Periodico de periodo 1 en X e Y e infinitamente derivable (tambien a
+    traves del borde del dominio). Para w << 1 tiende a la gaussiana
+    exp(-r^2 / (2 w^2)), porque cos(z) - 1 ~ -z^2/2. Depende de w solo a
+    traves de w^2: w y -w dan el mismo pulso.
+    """
+    k = 2.0 * jnp.pi
+    arg = (jnp.cos(k * (X - x0)) + jnp.cos(k * (Y - y0)) - 2.0) / (k * width) ** 2
+    return 1.0 + amp * jnp.exp(arg)
+
+
+def periodic_pulse(n, amp=0.5, width=0.1, x0=0.5, y0=0.5):
+    """Gas en reposo con un pulso de presion PERIODICO (ver
+    periodic_pulse_pressure). A diferencia de pressure_pulse, no deja un salto
+    en el borde cuando el pulso es ancho o esta descentrado. Derivable
+    respecto a (amp, width, x0, y0)."""
+    x, d = centers(n)
+    X, Y = jnp.meshgrid(jnp.asarray(x), jnp.asarray(x), indexing="ij")
+    p = periodic_pulse_pressure(X, Y, amp, width, x0, y0)
+    one = jnp.ones_like(p)
+    return prim_to_cons(jnp.stack([one, 0 * one, 0 * one, p])), d

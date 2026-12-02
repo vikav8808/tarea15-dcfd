@@ -19,6 +19,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - `src/dcfd/cases.py`   condiciones iniciales y casos de validacion
 - `src/dcfd/gradcheck.py`  funcional de coste, jax.grad y verificacion con diferencias finitas
 - `src/dcfd/cost.py`  medida de memoria y tiempo del gradiente (un proceso por medida)
+- `src/dcfd/optimize.py`  paso 4: Adam (Optax) dentro de `lax.scan`, apto para `vmap`;
+  problema A (4 parametros del pulso periodico, `theta` escalado, anchura en log)
 - `tests/`  pytest · `run_all.py` regenera todas las figuras en `results/`
 - `report/`  informe LaTeX y `claude_log.md` · `notebooks/`
 
@@ -34,6 +36,15 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   uniformes, gas en reposo): lim(h a, h b) = h lim(a, b). Para optimizar y para
   verificar gradientes se usa `limiter="vanalbada"` (suave, eps = 1e-8).
 - La verificacion se hace en `cases.smooth_state`, no en el pulso en reposo.
+
+## Optimizacion (paso 4)
+- Siempre `scheme="split"` y `limiter="vanalbada"`. `dt` y `nsteps` se fijan una
+  vez con el estado objetivo, nunca con las incognitas.
+- Para problemas con parametros de forma usar `cases.periodic_pulse` (periodico y
+  suave), no `pressure_pulse` (gaussiana truncada: salto en el borde si el pulso
+  es ancho o esta descentrado).
+- Perdida normalizada a 1 en la partida; incognitas de orden 1; antes de
+  optimizar, `optimize.gradient_table` (< 1e-6 frente a diferencias finitas).
 
 ## Soluciones de referencia
 - Sod: Riemann exacto, p* = 0.30313, u* = 0.92745 (Toro, tabla 4.2).
