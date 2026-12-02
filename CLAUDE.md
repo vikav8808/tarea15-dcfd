@@ -12,9 +12,13 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 
 ## Estructura
 - `src/dcfd/euler.py`   fisica, limitadores, flujo HLLC
-- `src/dcfd/solver.py`  MUSCL + HLLC + SSP-RK2, `lax.scan`, dt fijo
+- `src/dcfd/solver.py`  MUSCL + HLLC + SSP-RK2, `jit`, `lax.scan`, `vmap`, dt fijo;
+  `scheme="split"` (Strang, el de las Tareas 7/9) o `"unsplit"`
+- `src/dcfd/numpy_reference.py`  gemelo en NumPy puro (validacion JAX = NumPy a redondeo)
 - `src/dcfd/exact_riemann.py`  Riemann exacto (NumPy, solo referencia)
 - `src/dcfd/cases.py`   condiciones iniciales y casos de validacion
+- `src/dcfd/gradcheck.py`  funcional de coste, jax.grad y verificacion con diferencias finitas
+- `src/dcfd/cost.py`  medida de memoria y tiempo del gradiente (un proceso por medida)
 - `tests/`  pytest · `run_all.py` regenera todas las figuras en `results/`
 - `report/`  informe LaTeX y `claude_log.md` · `notebooks/`
 
@@ -24,6 +28,12 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - Codigo derivable: sin in-place, sin `if` sobre valores de arrays, sin `while_loop`;
   paso de tiempo y numero de pasos fijos. Divisiones protegidas con doble `where`.
 - Comentarios en espanol, identificadores en ingles.
+
+## Derivabilidad (resultado del paso 2)
+- minmod y van Leer no son derivables donde las pendientes valen 0 (estados
+  uniformes, gas en reposo): lim(h a, h b) = h lim(a, b). Para optimizar y para
+  verificar gradientes se usa `limiter="vanalbada"` (suave, eps = 1e-8).
+- La verificacion se hace en `cases.smooth_state`, no en el pulso en reposo.
 
 ## Soluciones de referencia
 - Sod: Riemann exacto, p* = 0.30313, u* = 0.92745 (Toro, tabla 4.2).
@@ -43,8 +53,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 
 ## Hoja de ruta
 - [x] Paso 1: solver 2D + tests (Sod, convergencia, conservacion, simetria)
-- [ ] Paso 2: gradiente con `jax.grad` y verificacion con diferencias finitas centradas
-- [ ] Paso 3: checkpointing (`scan` anidado + `jax.checkpoint`), memoria y tiempo
+- [x] Paso 2: gradiente con `jax.grad` y verificacion con diferencias finitas centradas (`src/dcfd/gradcheck.py`)
+- [x] Paso 3: checkpointing (`simulate_checkpointed`), memoria y tiempo (`src/dcfd/cost.py`)
 - [ ] Paso 4: optimizacion con Optax: pocos parametros (pulso) y campo inicial completo
 - [ ] Paso 5: figuras finales en `run_all.py`, notebook
 - [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min

@@ -52,7 +52,18 @@ def vanleer(a, b):
     return jnp.where(same_sign, 2.0 * ab / denom, 0.0)
 
 
-LIMITERS = {"minmod": minmod, "vanleer": vanleer}
+def vanalbada(a, b, eps=1e-8):
+    """Limitador de van Albada: version SUAVE (infinitamente derivable).
+
+    minmod y van Leer cumplen lim(h*a, h*b) = h*lim(a, b) con un pico en
+    a = b = 0, asi que NO son derivables en estados uniformes (gas en reposo).
+    Aqui eps > 0 redondea ese pico: para |a|,|b| << sqrt(eps) la pendiente
+    tiende a la centrada (a+b)/2, que es lineal.
+    """
+    return ((b * b + eps) * a + (a * a + eps) * b) / (a * a + b * b + 2.0 * eps)
+
+
+LIMITERS = {"minmod": minmod, "vanleer": vanleer, "vanalbada": vanalbada}
 
 
 # ----------------------------------------------------------------------- HLLC

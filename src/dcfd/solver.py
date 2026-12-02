@@ -1,7 +1,10 @@
 """Solver de volumenes finitos para Euler 2D, escrito para ser derivable.
 
-Esquema: reconstruccion MUSCL en primitivas + flujo HLLC + SSP-RK2 (Heun),
-sin separacion dimensional (metodo de lineas). Segundo orden en zonas suaves.
+Reconstruccion MUSCL en primitivas + flujo HLLC + SSP-RK2 (Heun). Segundo
+orden en zonas suaves. Dos formas de combinar las direcciones (`scheme`):
+  * "split":   separacion dimensional de Strang, X(dt/2) Y(dt) X(dt/2).
+               Es el esquema de las Tareas 7 y 9 del enunciado.
+  * "unsplit": metodo de lineas, las dos direcciones a la vez.
 
 Decisiones pensadas para jax.grad:
   * paso de tiempo FIJO y numero de pasos FIJO (lax.scan). Un while_loop con
@@ -56,16 +59,38 @@ def rhs(U, dx, dy, bc_x, bc_y, gamma, limiter):
     return Lx + Ly
 
 
-def step(U, dt, dx, dy, bc_x, bc_y, gamma, limiter):
-    """Un paso SSP-RK2 (Heun)."""
+def step_unsplit(U, dt, dx, dy, bc_x, bc_y, gamma, limiter):
+    """Un paso SSP-RK2 (Heun) con las dos direcciones a la vez."""
     U1 = U + dt * rhs(U, dx, dy, bc_x, bc_y, gamma, limiter)
     U2 = U1 + dt * rhs(U1, dx, dy, bc_x, bc_y, gamma, limiter)
     return 0.5 * (U + U2)
 
 
+def sweep_x(U, dt, dx, bc, gamma, limiter):
+    """Barrido 1D en x: un paso SSP-RK2 solo con los flujos en x."""
+    U1 = U + dt * rhs_x(U, dx, bc, gamma, limiter)
+    U2 = U1 + dt * rhs_x(U1, dx, bc, gamma, limiter)
+    return 0.5 * (U + U2)
+
+
+def sweep_y(U, dt, dy, bc, gamma, limiter):
+    return _swap_xy(sweep_x(_swap_xy(U), dt, dy, bc, gamma, limiter))
+
+
+def step_split(U, dt, dx, dy, bc_x, bc_y, gamma, limiter):
+    """Separacion dimensional de Strang (segundo orden): X(dt/2) Y(dt) X(dt/2)."""
+    U = sweep_x(U, 0.5 * dt, dx, bc_x, gamma, limiter)
+    U = sweep_y(U, dt, dy, bc_y, gamma, limiter)
+    return sweep_x(U, 0.5 * dt, dx, bc_x, gamma, limiter)
+
+
+STEPS = {"unsplit": step_unsplit, "split": step_split}
+
+
 def simulate(U0, dt, nsteps, dx, dy, bc_x="periodic", bc_y="periodic",
-             gamma=GAMMA, limiter="vanleer"):
+             gamma=GAMMA, limiter="vanleer", scheme="unsplit"):
     """Avanza nsteps pasos de tamano dt. Derivable respecto a U0 (y a dt)."""
+    step = STEPS[scheme]
 
     def body(U, _):
         return step(U, dt, dx, dy, bc_x, bc_y, gamma, limiter), None
@@ -75,8 +100,55 @@ def simulate(U0, dt, nsteps, dx, dy, bc_x="periodic", bc_y="periodic",
 
 
 simulate_jit = jax.jit(
-    simulate, static_argnames=("nsteps", "bc_x", "bc_y", "limiter")
+    simulate, static_argnames=("nsteps", "bc_x", "bc_y", "limiter", "scheme")
 )
+
+
+def split_steps(nsteps):
+    """Reparte nsteps en n_outer tramos de n_inner pasos (ambos ~ sqrt(nsteps))
+    mas un resto: nsteps = n_outer * n_inner + rest."""
+    n_inner = max(1, int(round(nsteps**0.5)))
+    n_outer = nsteps // n_inner
+    return n_outer, n_inner, nsteps - n_outer * n_inner
+
+
+def simulate_checkpointed(U0, dt, nsteps, dx, dy, bc_x="periodic",
+                          bc_y="periodic", gamma=GAMMA, limiter="vanleer",
+                          scheme="unsplit"):
+    """Igual que `simulate` (mismo resultado), pero con checkpointing.
+
+    Problema: para derivar en modo inverso, lax.scan guarda los intermedios de
+    TODOS los pasos -> memoria O(nsteps).
+    Solucion: scan de dos niveles. El tramo interior va envuelto en
+    jax.checkpoint, que NO guarda sus intermedios: solo se guarda el estado a
+    la entrada de cada tramo y, en la pasada hacia atras, el tramo se vuelve a
+    simular para reconstruirlos. Memoria O(n_outer + n_inner) ~ O(sqrt(nsteps))
+    a cambio de aproximadamente una simulacion directa adicional.
+    """
+    step = STEPS[scheme]
+    n_outer, n_inner, rest = split_steps(nsteps)
+
+    def body(U, _):
+        return step(U, dt, dx, dy, bc_x, bc_y, gamma, limiter), None
+
+    @jax.checkpoint
+    def segment(U):
+        U, _ = lax.scan(body, U, None, length=n_inner)
+        return U
+
+    def outer(U, _):
+        return segment(U), None
+
+    U, _ = lax.scan(outer, U0, None, length=n_outer)
+    if rest:
+        U, _ = lax.scan(body, U, None, length=rest)
+    return U
+
+
+def simulate_batch(U0_batch, dt, nsteps, dx, dy, **kw):
+    """Simula a la vez un lote de condiciones iniciales, forma (B, 4, nx, ny),
+    con jax.vmap: una sola compilacion y sin bucle de Python sobre el lote."""
+    return jax.vmap(lambda U0: simulate(U0, dt, nsteps, dx, dy, **kw))(U0_batch)
 
 
 # ------------------------------------------------------------- paso de tiempo

@@ -15,7 +15,7 @@ def centers(n, length=1.0):
     return (np.arange(n) + 0.5) * d, d
 
 
-def run_sod(n, t_end=0.2, limiter="vanleer", cfl=0.2, axis="x"):
+def run_sod(n, t_end=0.2, limiter="vanleer", cfl=0.2, axis="x", scheme="unsplit"):
     """Tubo de Sod sobre el solver 2D (2 celdas en la direccion transversal).
 
     Devuelve (x, W_num[rho,u,p], W_exacta, cfl_final).
@@ -35,7 +35,7 @@ def run_sod(n, t_end=0.2, limiter="vanleer", cfl=0.2, axis="x"):
     U0 = prim_to_cons(jnp.asarray(W0))
     dt, nsteps = time_grid(U0, t_end, dx, dy, cfl=cfl)
     U = simulate_jit(U0, dt, nsteps, dx, dy, bc_x=bcs[0], bc_y=bcs[1],
-                     limiter=limiter)
+                     limiter=limiter, scheme=scheme)
     cfl_end = float(cfl_number(U, dt, dx, dy))
     U = np.asarray(U)
     if axis == "x":
@@ -59,12 +59,12 @@ def density_wave(n, u0=1.0, v0=1.0, amp=0.2):
     return prim_to_cons(jnp.asarray(W0)), d
 
 
-def run_density_wave(n, t_end=1.0, limiter="vanleer", cfl=0.4):
+def run_density_wave(n, t_end=1.0, limiter="vanleer", cfl=0.4, scheme="unsplit"):
     """Tras t_end=1 con u0=v0=1 la onda vuelve a su posicion inicial.
     Devuelve el error L1 en densidad."""
     U0, d = density_wave(n)
     dt, nsteps = time_grid(U0, t_end, d, d, cfl=cfl)
-    U = simulate_jit(U0, dt, nsteps, d, d, limiter=limiter)
+    U = simulate_jit(U0, dt, nsteps, d, d, limiter=limiter, scheme=scheme)
     return float(np.mean(np.abs(np.asarray(U[0]) - np.asarray(U0[0]))))
 
 
@@ -75,3 +75,17 @@ def pressure_pulse(n, amp=0.5, width=0.1, x0=0.5, y0=0.5):
     p = 1.0 + amp * jnp.exp(-((X - x0) ** 2 + (Y - y0) ** 2) / (2 * width**2))
     one = jnp.ones_like(p)
     return prim_to_cons(jnp.stack([one, 0 * one, 0 * one, p])), d
+
+
+def smooth_state(n, amp=1.0):
+    """Estado suave y generico (ninguna variable uniforme, sin simetrias):
+    es donde tiene sentido comparar jax.grad con diferencias finitas.
+    Dominio [0,1]^2 periodico. `amp` escala las perturbaciones."""
+    x, d = centers(n)
+    X, Y = jnp.meshgrid(jnp.asarray(x), jnp.asarray(x), indexing="ij")
+    k = 2.0 * jnp.pi
+    rho = 1.0 + amp * 0.20 * jnp.sin(k * (X + 0.1)) * jnp.cos(k * (Y + 0.3))
+    u = 0.30 + amp * 0.20 * jnp.sin(k * (X + 2.0 * Y) + 0.7)
+    v = -0.20 + amp * 0.15 * jnp.cos(k * (2.0 * X - Y) + 1.3)
+    p = 1.0 + amp * 0.10 * jnp.sin(k * (X - Y) + 2.1)
+    return prim_to_cons(jnp.stack([rho, u, v, p])), d

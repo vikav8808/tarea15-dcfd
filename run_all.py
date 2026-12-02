@@ -67,8 +67,69 @@ def fig_pulse():
     plt.close(fig)
 
 
+def fig_gradcheck():
+    """Error relativo AD vs diferencias finitas centradas en funcion de h
+    (direccion aleatoria, esquema split) y error del gradiente completo."""
+    from dcfd.gradcheck import (build_problem, full_gradient_error,
+                                gradient_check, random_direction)
+
+    titles = {"smooth": "Estado suave", "rest": "Gas en reposo + pulso"}
+    fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.8), sharey=True)
+    lines = ["# estado limitador h df_centrada error_relativo  (ad en la cabecera de cada bloque)"]
+    for ax, state in zip(axes, ("smooth", "rest")):
+        for lim in ("vanalbada", "vanleer", "minmod"):
+            loss, U0 = build_problem(state, 16, 0.1, lim, scheme="split")
+            v = random_direction(U0.shape, 0)
+            ad, table = gradient_check(loss, U0, v)
+            ax.loglog(table[:, 0], np.maximum(table[:, 2], 1e-16), "o-", ms=3, label=lim)
+            lines.append(f"# {state} {lim} ad={ad:.12e} mejor_error={table[:, 2].min():.2e}")
+            lines += [f"{state} {lim} {h:.3e} {fd:.12e} {err:.3e}" for h, fd, err in table]
+        ax.axhline(1e-6, color="k", ls="--", lw=1)
+        ax.set_xlabel("h")
+        ax.set_title(titles[state])
+    axes[0].set_ylabel("error relativo de la derivada direccional")
+    axes[0].legend(frameon=False)
+    fig.tight_layout()
+    fig.savefig(OUT / "gradcheck.png", dpi=200)
+    plt.close(fig)
+    for scheme in ("split", "unsplit"):
+        loss, U0 = build_problem("smooth", 16, 0.1, "vanalbada", scheme=scheme)
+        err, g = full_gradient_error(loss, U0)
+        lines.append(f"# gradiente_completo smooth vanalbada {scheme} "
+                     f"norma={np.linalg.norm(g):.6e} error_relativo={err:.2e}")
+    (OUT / "gradcheck.txt").write_text("\n".join(lines) + "\n")
+
+
+def fig_cost():
+    """Memoria y tiempo del gradiente con y sin checkpointing (malla 64^2).
+    Tarda unos minutos: lanza un proceso nuevo por cada medida."""
+    import json
+
+    from dcfd.cost import MODES, run_matrix
+
+    data = run_matrix(n=64, steps=(32, 64, 128, 256))
+    (OUT / "cost.json").write_text(json.dumps(data, indent=1))
+    labels = {"forward": "simulacion", "grad": "gradiente",
+              "grad_ckpt": "gradiente + checkpointing"}
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.5, 3.8))
+    for mode in MODES:
+        rows = [r for r in data if r["mode"] == mode]
+        steps = [r["nsteps"] for r in rows]
+        a1.loglog(steps, [r["peak_mb"] for r in rows], "o-", label=labels[mode])
+        a2.loglog(steps, [r["t_run"] for r in rows], "o-", label=labels[mode])
+    a1.set_ylabel("pico de memoria del proceso (MB)")
+    a2.set_ylabel("tiempo por llamada, sin compilar (s)")
+    for ax in (a1, a2):
+        ax.set_xlabel("numero de pasos de tiempo")
+    a1.legend(frameon=False)
+    fig.suptitle("Coste del gradiente, malla 64 x 64")
+    fig.tight_layout()
+    fig.savefig(OUT / "cost.png", dpi=200)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
-    for f in (fig_sod, fig_convergence, fig_pulse):
+    for f in (fig_sod, fig_convergence, fig_pulse, fig_gradcheck, fig_cost):
         print("generando", f.__name__)
         f()
     print("figuras en", OUT)
