@@ -86,7 +86,7 @@ def _rk2(U, dt, L):
 
 
 def simulate(U0, dt, nsteps, dx, dy, bc_x="periodic", bc_y="periodic",
-             gamma=GAMMA, limiter="vanleer", scheme="unsplit"):
+             gamma=GAMMA, limiter="vanleer", scheme="split"):
     U = np.array(U0, dtype=np.float64)
     Lx = lambda V: _rhs_x(V, dx, bc_x, gamma, limiter)
     Ly = lambda V: _rhs_y(V, dy, bc_y, gamma, limiter)

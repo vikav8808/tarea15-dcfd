@@ -13,7 +13,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 ## Estructura
 - `src/dcfd/euler.py`   fisica, limitadores, flujo HLLC
 - `src/dcfd/solver.py`  MUSCL + HLLC + SSP-RK2, `jit`, `lax.scan`, `vmap`, dt fijo;
-  `scheme="split"` (Strang, el de las Tareas 7/9) o `"unsplit"`
+  `scheme="split"` (Strang, el de las Tareas 7/9, por defecto) o `"unsplit"`
 - `src/dcfd/numpy_reference.py`  gemelo en NumPy puro (validacion JAX = NumPy a redondeo)
 - `src/dcfd/exact_riemann.py`  Riemann exacto (NumPy, solo referencia)
 - `src/dcfd/cases.py`   condiciones iniciales y casos de validacion
@@ -42,7 +42,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 
 ## Comandos
     pip install -r requirements.txt
-    pytest -q
+    pytest -q    # con ROS 2 en la terminal: env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q
     python run_all.py
 
 ## Reglas de trabajo (de la hoja de tareas)

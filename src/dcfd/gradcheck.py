@@ -95,7 +95,7 @@ def gradient_check(loss, U0, v, hs=HS):
     return ad, np.array(rows)
 
 
-def build_problem(state, n, t_end, limiter, cfl=0.3, scheme="unsplit",
+def build_problem(state, n, t_end, limiter, cfl=0.3, scheme="split",
                   checkpoint=False):
     """Problema de prueba: devuelve (loss, U0).
 

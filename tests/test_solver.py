@@ -31,18 +31,38 @@ def test_conservation_periodic(limiter):
 
 
 def test_pulse_keeps_xy_symmetry():
-    """Pulso centrado: la solucion debe ser simetrica al intercambiar x e y."""
+    """Pulso centrado: la solucion debe ser simetrica al intercambiar x e y.
+    Exacto (a redondeo) solo en el esquema sin separacion dimensional."""
     U0, d = cases.pressure_pulse(32)
     dt, nsteps = time_grid(U0, 0.15, d, d, cfl=0.3)
-    U = np.asarray(simulate_jit(U0, dt, nsteps, d, d))
+    U = np.asarray(simulate_jit(U0, dt, nsteps, d, d, scheme="unsplit"))
     np.testing.assert_allclose(U[0], U[0].T, atol=1e-12)
     np.testing.assert_allclose(U[1], U[2].T, atol=1e-12)
 
 
+def test_split_xy_asymmetry_is_truncation_error():
+    """Strang X-Y-X trata distinto x e y: la asimetria no es cero, pero es
+    error de truncamiento y debe disminuir al refinar.
+    Medido: 1.1e-4 (n=32) y 4.1e-5 (n=64) en densidad."""
+    asym = []
+    for n in (32, 64):
+        U0, d = cases.pressure_pulse(n)
+        dt, nsteps = time_grid(U0, 0.15, d, d, cfl=0.3)
+        U = np.asarray(simulate_jit(U0, dt, nsteps, d, d, scheme="split"))
+        asym.append(np.abs(U[0] - U[0].T).max())
+    print(f"asimetria x-y del esquema split: {asym}")
+    assert asym[0] < 5e-4 and asym[1] < 0.6 * asym[0], asym
+
+
 def test_sod_x_equals_sod_y():
-    _, Wx, _, _ = cases.run_sod(64, axis="x")
-    _, Wy, _, _ = cases.run_sod(64, axis="y")
+    """Unsplit: identicos a redondeo. Split: x recibe dos medios pasos e y uno
+    entero, asi que solo coinciden a error de truncamiento (L1 medido 2.6e-4)."""
+    _, Wx, _, _ = cases.run_sod(64, axis="x", scheme="unsplit")
+    _, Wy, _, _ = cases.run_sod(64, axis="y", scheme="unsplit")
     np.testing.assert_allclose(Wx, Wy, atol=1e-12)
+    _, Wx, _, _ = cases.run_sod(64, axis="x", scheme="split")
+    _, Wy, _, _ = cases.run_sod(64, axis="y", scheme="split")
+    assert np.mean(np.abs(Wx - Wy)) < 1e-3
 
 
 def test_sod_converges_to_exact():

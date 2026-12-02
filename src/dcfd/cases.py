@@ -15,7 +15,7 @@ def centers(n, length=1.0):
     return (np.arange(n) + 0.5) * d, d
 
 
-def run_sod(n, t_end=0.2, limiter="vanleer", cfl=0.2, axis="x", scheme="unsplit"):
+def run_sod(n, t_end=0.2, limiter="vanleer", cfl=0.2, axis="x", scheme="split"):
     """Tubo de Sod sobre el solver 2D (2 celdas en la direccion transversal).
 
     Devuelve (x, W_num[rho,u,p], W_exacta, cfl_final).
@@ -59,7 +59,7 @@ def density_wave(n, u0=1.0, v0=1.0, amp=0.2):
     return prim_to_cons(jnp.asarray(W0)), d
 
 
-def run_density_wave(n, t_end=1.0, limiter="vanleer", cfl=0.4, scheme="unsplit"):
+def run_density_wave(n, t_end=1.0, limiter="vanleer", cfl=0.4, scheme="split"):
     """Tras t_end=1 con u0=v0=1 la onda vuelve a su posicion inicial.
     Devuelve el error L1 en densidad."""
     U0, d = density_wave(n)

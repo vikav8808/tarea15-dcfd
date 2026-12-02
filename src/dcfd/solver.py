@@ -3,7 +3,8 @@
 Reconstruccion MUSCL en primitivas + flujo HLLC + SSP-RK2 (Heun). Segundo
 orden en zonas suaves. Dos formas de combinar las direcciones (`scheme`):
   * "split":   separacion dimensional de Strang, X(dt/2) Y(dt) X(dt/2).
-               Es el esquema de las Tareas 7 y 9 del enunciado.
+               Es el esquema de las Tareas 7 y 9 del enunciado y el valor
+               por defecto. No es exactamente simetrico en x <-> y.
   * "unsplit": metodo de lineas, las dos direcciones a la vez.
 
 Decisiones pensadas para jax.grad:
@@ -88,7 +89,7 @@ STEPS = {"unsplit": step_unsplit, "split": step_split}
 
 
 def simulate(U0, dt, nsteps, dx, dy, bc_x="periodic", bc_y="periodic",
-             gamma=GAMMA, limiter="vanleer", scheme="unsplit"):
+             gamma=GAMMA, limiter="vanleer", scheme="split"):
     """Avanza nsteps pasos de tamano dt. Derivable respecto a U0 (y a dt)."""
     step = STEPS[scheme]
 
@@ -114,7 +115,7 @@ def split_steps(nsteps):
 
 def simulate_checkpointed(U0, dt, nsteps, dx, dy, bc_x="periodic",
                           bc_y="periodic", gamma=GAMMA, limiter="vanleer",
-                          scheme="unsplit"):
+                          scheme="split"):
     """Igual que `simulate` (mismo resultado), pero con checkpointing.
 
     Problema: para derivar en modo inverso, lax.scan guarda los intermedios de
@@ -123,7 +124,10 @@ def simulate_checkpointed(U0, dt, nsteps, dx, dy, bc_x="periodic",
     jax.checkpoint, que NO guarda sus intermedios: solo se guarda el estado a
     la entrada de cada tramo y, en la pasada hacia atras, el tramo se vuelve a
     simular para reconstruirlos. Memoria O(n_outer + n_inner) ~ O(sqrt(nsteps))
-    a cambio de aproximadamente una simulacion directa adicional.
+    El coste en tiempo de volver a simular NO se aprecia en la medida
+    (results/cost.json, n=64): el gradiente con checkpointing tarda entre un
+    5 % y un 10 % MENOS que sin el, porque evita escribir y leer los
+    intermedios de todos los pasos.
     """
     step = STEPS[scheme]
     n_outer, n_inner, rest = split_steps(nsteps)

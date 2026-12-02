@@ -7,17 +7,46 @@
 | 2026-12-02 | Paso 2: verificar el gradiente con diferencias finitas | El plan inicial (y `test_grad_smoke.py`) derivaba sobre el pulso de presion con gas en reposo y limitador van Leer | En ese estado el esquema NO es derivable: las pendientes valen exactamente 0 y van Leer/minmod tienen un pico ahi, asi que ninguna diferencia finita puede converger al valor de jax.grad. Tambien minmod falla en estados suaves (pico en \|a\| = \|b\|) | Comparando derivadas laterales hacia delante y hacia atras: su diferencia relativa se queda en ~0.1 al bajar h de 1e-4 a 1e-6 con van Leer, y cae como O(h) con un limitador suave | Limitador de van Albada (suave) para gradientes; verificacion en un estado suave generico; test que documenta el fallo |
 | 2026-12-02 | Solver para la Tarea 15 ("JAX finite volume solver from Task 9") | Un solver sin separacion dimensional, sin `vmap` y sin version NumPy, presentado como "el solver de la tarea" | No se ajustaba a la letra del enunciado: la Tarea 7 pide esquema con separacion dimensional y la 9 pide `jit`, `vmap`, `lax.scan` y resultados JAX = NumPy a redondeo. Claude lo menciono solo de pasada | Releyendo el enunciado de las Tareas 7 y 9 y preguntando punto por punto si el solver lo cumplia | Opcion `scheme="split"` (Strang), `simulate_batch` con `vmap`, gemelo `numpy_reference.py` y tests de equivalencia |
 | 2026-12-02 | Paso 2: test del requisito "error del gradiente < 1e-6" | Un test que exigia < 1e-6 en derivadas direccionales aleatorias, suponiendo que el error de las diferencias finitas centradas baja como O(h^2) | El supuesto es falso para este esquema: el error baja como O(h) (min/max/where de HLLC lo hacen derivable solo a trozos) y una direccion aleatoria solo proyecta ~1/32 del gradiente, asi que el mejor error alcanzable se queda entre 1e-9 y ~6e-7 segun la direccion: margen insuficiente | Estudio de convergencia de la derivada direccional para h entre 1e-4 y 3e-7 en las dos variantes del esquema | El requisito se comprueba con el gradiente completo (norma) y con la direccion del gradiente; las direcciones aleatorias se documentan con cota 1e-5 |
+| 2026-12-02 | Paso 3: checkpointing del gradiente (`scan` anidado + `jax.checkpoint`) | `simulate_checkpointed` y, en su docstring, la prediccion de que la memoria O(sqrt(nsteps)) se paga con "aproximadamente una simulacion directa adicional" de tiempo | La medida lo desmiente: con checkpointing el gradiente no tarda mas sino MENOS, entre 0.6 y 1.0 simulaciones directas menos (5-10 % mas rapido) en los cuatro tamanos medidos. La prediccion contaba solo el recalculo y no el coste de escribir y leer los intermedios de todos los pasos | `results/cost.json` (n=64, 32-256 pasos, un proceso por configuracion): t_grad_ckpt / t_grad = 0.92, 0.94, 0.90, 0.95 | Docstring corregido con el dato medido; el informe usara los tiempos de `cost.json`, no la estimacion |
+| 2026-12-02 | Paso 3: cuanto cuesta el gradiente frente a una simulacion | La prediccion de que `jax.grad` costaria entre 2 y 4 simulaciones directas (regla habitual del modo inverso) | La medida da 10.5-10.8 simulaciones (9.5-10.3 con checkpointing), unas 3 veces por encima del limite superior predicho. La regla 2-4 cuenta operaciones aritmeticas, no el trasiego de memoria de los intermedios de `lax.scan` | `results/cost.json`: t_grad / t_forward = 10.72, 10.54, 10.48, 10.82 para 32, 64, 128 y 256 pasos | Ninguna cifra de coste se da ya sin medir; el entregable de coste sale de `cost.json` |
 
-## Avisos pendientes de comprobar
-- Paso 1: comprobado con JAX real el 2026-12-02 (15 tests, jax 0.12.1, CPU).
-- Paso 2: en el chat solo se pudo comprobar la parte de diferencias finitas
-  (sin JAX no hay `jax.grad`). La comparacion AD vs DF de
-  `tests/test_gradient.py` y `results/gradcheck.png` hay que ejecutarla y
-  apuntar aqui los errores medidos.
-- Solver de la Tarea 9: la equivalencia JAX = NumPy se comprobo en el chat
-  ejecutando el codigo JAX sobre NumPy; falta confirmarla con JAX real
-  (`tests/test_task9_solver.py`), igual que `vmap`.
-- Paso 3: `jax.checkpoint` no existe en el sustituto NumPy, asi que en el chat
-  solo se comprobo que la simulacion con checkpointing da el mismo resultado.
-  Que el gradiente sea identico y que la memoria baje de verdad hay que
-  medirlo con JAX real (`tests/test_checkpoint.py`, `results/cost.png`).
+## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
+- 54 tests pasan con
+  `env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q`.
+  Esto cierra los avisos que quedaban de los pasos 2 y 3 y del solver de la
+  Tarea 9 (JAX = NumPy con rtol = atol = 1e-11, `vmap`, gradiente con
+  checkpointing identico al normal con rtol 1e-10).
+- `scheme="split"` (Strang) es ahora el valor por defecto de `simulate`,
+  `simulate_checkpointed`, `numpy_reference.simulate`, `build_problem`,
+  `run_sod` y `run_density_wave`. La simetria x <-> y deja de ser exacta:
+  asimetria en densidad 1.1e-4 (n=32) y 4.1e-5 (n=64). Los tests de simetria
+  exacta fijan `scheme="unsplit"`; uno nuevo comprueba que la del separado
+  baja al refinar. `sod.png`, `convergence.*` y `pulse.png` regenerados con
+  split (orden van Leer: 1.46, 1.78, 1.91).
+
+### Gradiente AD frente a diferencias finitas (`results/gradcheck.txt`, n=16, t=0.1)
+- Requisito (< 1e-6), gradiente completo, estado suave + van Albada:
+  error relativo 8.50e-08 (split) y 5.21e-09 (unsplit).
+- Derivada direccional (semilla 0, split), mejor error al variar h:
+
+| Estado | van Albada | van Leer | minmod |
+|---|---|---|---|
+| suave | 4.84e-11 | 1.98e-09 | 2.11e-08 |
+| gas en reposo + pulso | 1.61e-09 | 9.24e-03 | 1.64e-03 |
+
+### Coste del gradiente (`results/cost.json`, n=64, van Albada, split)
+Tiempo de ejecucion (mediana de 3, sin compilacion) y memoria pico por encima
+de la base del proceso (1239 MB):
+
+| Pasos | Simulacion (s) | grad (s) | grad + ckpt (s) | grad / sim | ckpt / sim | Mem. grad (MB) | Mem. ckpt (MB) |
+|---|---|---|---|---|---|---|---|
+| 32 | 0.0267 | 0.287 | 0.264 | 10.7 | 9.9 | +0 | +0 |
+| 64 | 0.0537 | 0.566 | 0.535 | 10.5 | 10.0 | +520 | +0 |
+| 128 | 0.1071 | 1.123 | 1.015 | 10.5 | 9.5 | +1786 | +0 |
+| 256 | 0.2120 | 2.294 | 2.175 | 10.8 | 10.3 | +4294 | +0 |
+
+- "+0" significa que no se supera el pico base de 1239 MB, no que el consumo
+  sea nulo: la medida (ru_maxrss) no resuelve por debajo de ese umbral. Por
+  eso el gradiente sin checkpointing tampoco se ve con 32 pasos.
+- Compilacion: 1.2 s la simulacion, 10.4-10.6 s el gradiente, 11.4-15.3 s el
+  gradiente con checkpointing.
