@@ -1,0 +1,69 @@
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+import dcfd  # noqa: F401
+from dcfd import cases
+from dcfd.euler import prim_to_cons
+from dcfd.solver import cfl_number, simulate_jit, time_grid
+
+
+def test_uniform_state_is_preserved():
+    W = jnp.asarray(np.tile(np.array([1.3, 0.4, -0.7, 0.9])[:, None, None], (1, 8, 6)))
+    U0 = prim_to_cons(W)
+    U = simulate_jit(U0, 0.01, 20, 0.1, 0.1)
+    np.testing.assert_allclose(U, U0, rtol=1e-13)
+
+
+@pytest.mark.parametrize("limiter", ["minmod", "vanleer"])
+def test_conservation_periodic(limiter):
+    """Con contorno periodico, masa, momento y energia totales se conservan
+    a error de redondeo."""
+    U0, d = cases.pressure_pulse(32)
+    dt, nsteps = time_grid(U0, 0.2, d, d, cfl=0.3)
+    U = simulate_jit(U0, dt, nsteps, d, d, limiter=limiter)
+    assert float(cfl_number(U, dt, d, d)) < 1.0
+    tot0 = np.asarray(U0).sum(axis=(1, 2))
+    tot1 = np.asarray(U).sum(axis=(1, 2))
+    np.testing.assert_allclose(tot1, tot0, rtol=1e-12, atol=1e-10)
+    # y el pulso se ha movido de verdad
+    assert np.abs(np.asarray(U - U0)).max() > 1e-2
+
+
+def test_pulse_keeps_xy_symmetry():
+    """Pulso centrado: la solucion debe ser simetrica al intercambiar x e y."""
+    U0, d = cases.pressure_pulse(32)
+    dt, nsteps = time_grid(U0, 0.15, d, d, cfl=0.3)
+    U = np.asarray(simulate_jit(U0, dt, nsteps, d, d))
+    np.testing.assert_allclose(U[0], U[0].T, atol=1e-12)
+    np.testing.assert_allclose(U[1], U[2].T, atol=1e-12)
+
+
+def test_sod_x_equals_sod_y():
+    _, Wx, _, _ = cases.run_sod(64, axis="x")
+    _, Wy, _, _ = cases.run_sod(64, axis="y")
+    np.testing.assert_allclose(Wx, Wy, atol=1e-12)
+
+
+def test_sod_converges_to_exact():
+    """Error L1 frente al Riemann exacto: pequeno y decreciente con la malla.
+    Con discontinuidades el orden esperado es < 1 en el contacto, ~1 en L1."""
+    errs = []
+    for n in (100, 200, 400):
+        x, Wn, We, cfl_end = cases.run_sod(n)
+        assert cfl_end < 1.0
+        errs.append(np.mean(np.abs(Wn - We), axis=1))  # L1 de (rho, u, p)
+    errs = np.array(errs)
+    assert np.all(errs[1:] < errs[:-1])
+    assert errs[1, 0] < 5e-3  # densidad, n=200
+    order = np.log2(errs[0, 0] / errs[2, 0]) / 2.0
+    assert 0.6 < order < 1.3
+
+
+def test_second_order_on_smooth_flow():
+    """Onda de densidad suave: el error L1 debe caer con orden ~2."""
+    e = [cases.run_density_wave(n) for n in (32, 64, 128)]
+    orders = np.log2(np.array(e[:-1]) / np.array(e[1:]))
+    # medido: 1.77 (32->64) y 1.91 (64->128); tiende a 2 desde abajo porque
+    # el limitador recorta los extremos de la onda
+    assert orders[-1] > 1.8, f"errores={e}, ordenes={orders}"

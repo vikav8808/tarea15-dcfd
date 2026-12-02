@@ -1,0 +1,50 @@
+# Tarea 15 — CFD diferenciable con JAX
+
+Trabajo individual de la asignatura "CFD con LLMs" (prof. Pedro Velarde, UPM).
+Entrega: 7 de diciembre de 2026.
+
+## Objetivo
+Derivar con `jax.grad` a traves de un solver de volumenes finitos de Euler 2D
+y usar ese gradiente para (a) ajustar una condicion inicial a un estado final
+objetivo y (b) optimizar parametros. Validacion exigida: error relativo del
+gradiente < 1e-6 frente a diferencias finitas, y convergencia de la optimizacion.
+Entregables: historia de la optimizacion y coste en memoria y tiempo del gradiente.
+
+## Estructura
+- `src/dcfd/euler.py`   fisica, limitadores, flujo HLLC
+- `src/dcfd/solver.py`  MUSCL + HLLC + SSP-RK2, `lax.scan`, dt fijo
+- `src/dcfd/exact_riemann.py`  Riemann exacto (NumPy, solo referencia)
+- `src/dcfd/cases.py`   condiciones iniciales y casos de validacion
+- `tests/`  pytest · `run_all.py` regenera todas las figuras en `results/`
+- `report/`  informe LaTeX y `claude_log.md` · `notebooks/`
+
+## Convenios
+- Estado `U` con forma `(4, nx, ny)`: `[rho, rho*u, rho*v, E]`; primitivas `[rho, u, v, p]`.
+- Siempre float64 (`import dcfd` lo activa). gamma = 1.4.
+- Codigo derivable: sin in-place, sin `if` sobre valores de arrays, sin `while_loop`;
+  paso de tiempo y numero de pasos fijos. Divisiones protegidas con doble `where`.
+- Comentarios en espanol, identificadores en ingles.
+
+## Soluciones de referencia
+- Sod: Riemann exacto, p* = 0.30313, u* = 0.92745 (Toro, tabla 4.2).
+- Onda de densidad suave con u, v, p constantes: rho(x - ut, y - vt). Orden esperado 2.
+- Conservacion de masa, momento y energia a redondeo con contorno periodico.
+
+## Comandos
+    pip install -r requirements.txt
+    pytest -q
+    python run_all.py
+
+## Reglas de trabajo (de la hoja de tareas)
+1. Plan antes de codigo. 2. Tests antes de fiarse. 3. Un cambio por sesion y commit.
+4. Toda afirmacion numerica se comprueba con un test.
+5. Cada error o respuesta enganosa de Claude se anota en `report/claude_log.md`
+   (minimo 5): fecha, prompt, que produjo, error, como se detecto, arreglo.
+
+## Hoja de ruta
+- [x] Paso 1: solver 2D + tests (Sod, convergencia, conservacion, simetria)
+- [ ] Paso 2: gradiente con `jax.grad` y verificacion con diferencias finitas centradas
+- [ ] Paso 3: checkpointing (`scan` anidado + `jax.checkpoint`), memoria y tiempo
+- [ ] Paso 4: optimizacion con Optax: pocos parametros (pulso) y campo inicial completo
+- [ ] Paso 5: figuras finales en `run_all.py`, notebook
+- [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min

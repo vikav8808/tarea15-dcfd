@@ -1,0 +1,77 @@
+"""Casos de prueba: condiciones iniciales y soluciones de referencia."""
+import jax.numpy as jnp
+import numpy as np
+
+from . import exact_riemann
+from .euler import GAMMA, prim_to_cons
+from .solver import cfl_number, simulate_jit, time_grid
+
+SOD_LEFT = (1.0, 0.0, 1.0)  # (rho, u, p)
+SOD_RIGHT = (0.125, 0.0, 0.1)
+
+
+def centers(n, length=1.0):
+    d = length / n
+    return (np.arange(n) + 0.5) * d, d
+
+
+def run_sod(n, t_end=0.2, limiter="vanleer", cfl=0.2, axis="x"):
+    """Tubo de Sod sobre el solver 2D (2 celdas en la direccion transversal).
+
+    Devuelve (x, W_num[rho,u,p], W_exacta, cfl_final).
+    """
+    x, d = centers(n)
+    left = x < 0.5
+    rho = np.where(left, SOD_LEFT[0], SOD_RIGHT[0])
+    p = np.where(left, SOD_LEFT[2], SOD_RIGHT[2])
+    zero = np.zeros(n)
+    W1d = np.stack([rho, zero, zero, p])  # (4, n)
+    if axis == "x":
+        W0 = np.repeat(W1d[:, :, None], 2, axis=2)  # (4, n, 2)
+        dx, dy, bcs = d, 1.0, ("outflow", "periodic")
+    else:
+        W0 = np.repeat(W1d[:, None, :], 2, axis=1)  # (4, 2, n)
+        dx, dy, bcs = 1.0, d, ("periodic", "outflow")
+    U0 = prim_to_cons(jnp.asarray(W0))
+    dt, nsteps = time_grid(U0, t_end, dx, dy, cfl=cfl)
+    U = simulate_jit(U0, dt, nsteps, dx, dy, bc_x=bcs[0], bc_y=bcs[1],
+                     limiter=limiter)
+    cfl_end = float(cfl_number(U, dt, dx, dy))
+    U = np.asarray(U)
+    if axis == "x":
+        rho_n, m_n, E_n = U[0, :, 0], U[1, :, 0], U[3, :, 0]
+    else:
+        rho_n, m_n, E_n = U[0, 0, :], U[2, 0, :], U[3, 0, :]
+    u_n = m_n / rho_n
+    p_n = (GAMMA - 1.0) * (E_n - 0.5 * rho_n * u_n**2)
+    exact = exact_riemann.sample((x - 0.5) / t_end, SOD_LEFT, SOD_RIGHT, GAMMA)
+    return x, np.stack([rho_n, u_n, p_n]), exact, cfl_end
+
+
+def density_wave(n, u0=1.0, v0=1.0, amp=0.2):
+    """Onda de densidad suave adveccionada (u, v, p constantes): solucion
+    exacta rho(x - u0 t, y - v0 t). Dominio [0,1]^2 periodico."""
+    x, d = centers(n)
+    X, Y = np.meshgrid(x, x, indexing="ij")
+    rho = 1.0 + amp * np.sin(2 * np.pi * (X + Y))
+    one = np.ones_like(rho)
+    W0 = np.stack([rho, u0 * one, v0 * one, one])
+    return prim_to_cons(jnp.asarray(W0)), d
+
+
+def run_density_wave(n, t_end=1.0, limiter="vanleer", cfl=0.4):
+    """Tras t_end=1 con u0=v0=1 la onda vuelve a su posicion inicial.
+    Devuelve el error L1 en densidad."""
+    U0, d = density_wave(n)
+    dt, nsteps = time_grid(U0, t_end, d, d, cfl=cfl)
+    U = simulate_jit(U0, dt, nsteps, d, d, limiter=limiter)
+    return float(np.mean(np.abs(np.asarray(U[0]) - np.asarray(U0[0]))))
+
+
+def pressure_pulse(n, amp=0.5, width=0.1, x0=0.5, y0=0.5):
+    """Gas en reposo con un pulso gaussiano de presion. Dominio periodico."""
+    x, d = centers(n)
+    X, Y = jnp.meshgrid(jnp.asarray(x), jnp.asarray(x), indexing="ij")
+    p = 1.0 + amp * jnp.exp(-((X - x0) ** 2 + (Y - y0) ** 2) / (2 * width**2))
+    one = jnp.ones_like(p)
+    return prim_to_cons(jnp.stack([one, 0 * one, 0 * one, p])), d

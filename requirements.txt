@@ -1,0 +1,7 @@
+jax
+optax
+numpy
+scipy
+matplotlib
+pytest
+jupyter
