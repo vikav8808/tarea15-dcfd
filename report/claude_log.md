@@ -16,6 +16,8 @@
 | 2026-12-02 | Paso 4, problema B: explicar por que perdida y error de la densidad no bajan a la vez | Explicacion dada en el plan: "el esquema disipa las escalas cercanas al tamano de celda, asi que la perdida casi no las ve" | Solo a medias: un modo de Fourier puro de escala de malla se ve entre 8 y 34 veces menos que uno de gran escala, lo que no basta para explicar que el error que queda se vea 4500 veces menos (2.1e-5 frente a 9.8e-2 de perdida por unidad de energia). Lo que queda no son modos puros sino combinaciones: el hessiano tiene numero de condicion 6.4e5 y el 97.7 % del error esta en sus 73 direcciones menos visibles (de 1024), que son de escala de malla (99.98 % de su energia en longitudes de onda <= 4 celdas) | `mode_sensitivity` y `hessian_spectrum` en `results/opt_field.json` | La explicacion del informe se apoya en el espectro del hessiano, no en la disipacion modo a modo |
 | 2026-12-02 | Paso 4: 8 partidas en paralelo con `jax.vmap` | Se presento `vmap` como la forma de lanzar las 8 optimizaciones "en paralelo" | En CPU no ahorra casi nada: 465 s las 8 juntas frente a 74 s una sola (8 x 74 = 592 s, solo 1.27 veces mas rapido) | Cronometrando las dos ejecuciones | Ninguno; se anota para no prometer en el informe una aceleracion que no hay en esta maquina |
 | 2026-12-02 | Paso 4, ajuste: Adam con paso decreciente (`optax.cosine_decay_schedule`) en el problema B | Al dar el resultado con paso constante se atribuyeron los saltos de la perdida al paso constante "como hipotesis", y se dio a entender que un paso decreciente seria una mejora sin mas | Media verdad: los saltos SI desaparecen (mayor subida entre iteraciones 1.01, frente a 5.1 y 2.4), pero la ejecucion sin regularizar acaba PEOR con el mismo numero de iteraciones: perdida 2.4e-7 frente a 2.7e-8 y error L2 de la densidad 2.3e-3 frente a 1.1e-3, porque el paso medio es la mitad. Solo la ejecucion con suavidad mejora (1.5e-4 frente a 1.7e-4 al final) | `results/opt_field.json`: bloques `main`/`regularized` (coseno) frente a `constant_lr` | Coseno como configuracion principal (historial sin saltos, el valor final es representativo); las ejecuciones de paso constante se conservan en el JSON y en `opt_field_reg.png` para comparar |
+| 2026-12-02 | Paso 5: notebook de entrega que se ejecute en menos de 5 minutos con `QUICK = True` | Una primera version con una estimacion previa de ~250 s | La estimacion era falsa: tardo 5 min 23 s (318 s). Lo que domina no son las simulaciones sino las compilaciones de JAX (10-20 s por cada `jit` de un gradiente), que la estimacion contaba a la baja | `jupyter nbconvert --execute` con el tiempo por celda | Se quitaron compilaciones repetidas (reutilizar el gradiente ya calculado, la partida nominal de A como fila 0 del lote de `vmap`, la ejecucion con suavidad de B y la comparacion A/B leidas de `results/` en modo rapido): 4 min 4 s medidos |
+| 2026-12-02 | Paso 5: textos que comentan cada figura y cada numero del notebook | Comentarios escritos ANTES de ver la salida: "la deriva de conservacion es ~1e-15", "en el estado suave la curva de error del gradiente tiene forma de V", "el 90 % del error esta en direcciones con autovalor < 1e-3 del maximo" | Tres afirmaciones no coincidian con lo que el propio notebook imprimia: la deriva es 1e-13 (1e-16 relativa); la curva del estado suave es irregular (derivable a trozos por HLLC), con un minimo optimista; y en la malla rapida de 16 x 16 no hay ningun autovalor por debajo de ese umbral (condicion 8e2, no 6e5) | Leyendo la salida y las figuras del notebook ejecutado, celda a celda | Textos corregidos; la metrica del hessiano pasa a ser "el 10 % de direcciones menos visibles", valida en las dos mallas |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -117,3 +119,19 @@ iteraciones; convergen 6-8 de las 8 partidas (8); la perdida de B baja al menos
 tiempo del gradiente de A y B difiere menos de un 20 % (1.5 % y 5 %); van Leer
 converge igual que van Albada. No cumplida: la del gradiente con van Leer
 (entrada de la tabla).
+
+### Paso 5, notebook (`notebooks/tarea15.ipynb`)
+- `QUICK = True`: `jupyter nbconvert --execute` sin errores en 4 min 4 s (240 s
+  medidos dentro del notebook; 23 celdas de codigo). Mallas de 16 x 16 en las
+  optimizaciones; los numeros de la configuracion completa se leen de `results/`.
+- `QUICK = False`: ejecutado una vez sin errores en 22 min 31 s. Reproduce los
+  numeros del informe: gradiente completo 8.50e-08; A: gradiente 6.9e-10,
+  perdida 2.8e-19, 1 % en la iteracion 81 (van Leer 80), 8 de 8 partidas; B:
+  perdida 2.40e-07 y error 2.34e-03 (1.03e-08 y 1.52e-04 con suavidad);
+  condicion del hessiano 6.4e5. Los tiempos varian entre ejecuciones:
+  gradiente / simulacion 10.7-11.9 (10.5-10.8 en `cost.json`), B / A = 1.08.
+- Dato nuevo: la optimizacion nominal de A dentro del lote (`vmap` +
+  checkpointing) coincide con la individual sin checkpointing a 8.9e-16 en todo
+  el historial de parametros.
+- La ejecucion con `QUICK = False` se hizo antes de los ultimos retoques de
+  texto (solo celdas de texto); el codigo de las celdas no cambio despues.

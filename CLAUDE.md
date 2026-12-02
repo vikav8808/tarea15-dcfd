@@ -24,7 +24,9 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   problema B (densidad inicial completa, `rho0 = exp(q)`), espectro del hessiano
   y coste del gradiente
 - `tests/`  pytest · `run_all.py` regenera todas las figuras en `results/`
-- `report/`  informe LaTeX y `claude_log.md` · `notebooks/`
+- `report/`  informe LaTeX y `claude_log.md`
+- `notebooks/tarea15.ipynb`  notebook de entrega: importa `src/dcfd` (no copia codigo);
+  `QUICK = True` (< 5 min) lee de `results/*.json` los numeros de la configuracion completa
 
 ## Convenios
 - Estado `U` con forma `(4, nx, ny)`: `[rho, rho*u, rho*v, E]`; primitivas `[rho, u, v, p]`.
@@ -63,6 +65,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
     pip install -r requirements.txt
     pytest -q    # con ROS 2 en la terminal: env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q
     python run_all.py
+    cd notebooks && jupyter nbconvert --to notebook --execute --inplace tarea15.ipynb
 
 ## Reglas de trabajo (de la hoja de tareas)
 1. Plan antes de codigo. 2. Tests antes de fiarse. 3. Un cambio por sesion y commit.
@@ -75,5 +78,5 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - [x] Paso 2: gradiente con `jax.grad` y verificacion con diferencias finitas centradas (`src/dcfd/gradcheck.py`)
 - [x] Paso 3: checkpointing (`simulate_checkpointed`), memoria y tiempo (`src/dcfd/cost.py`)
 - [x] Paso 4: optimizacion con Optax: pocos parametros (pulso) y campo inicial completo (`src/dcfd/optimize.py`)
-- [ ] Paso 5: figuras finales en `run_all.py`, notebook
+- [x] Paso 5: figuras finales en `run_all.py`, notebook (`notebooks/tarea15.ipynb`)
 - [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min
