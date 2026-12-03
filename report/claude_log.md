@@ -32,6 +32,7 @@
 | 2026-12-03 | Predicciones antes de medir el caso largo (32 x 32, cientos de pasos) | Predicciones de Claude: (a) gradiente con y sin checkpointing iguales a mejor que 1e-10; (b) la derivada direccional cumple 1e-6 en h = 3.16e-7 y 1e-7; (c) en h = 1e-6 se cruzan "decenas de veces" mas ramas que en el caso corto | (a) cumplida: son identicos bit a bit. (b) falla en la direccion aleatoria: 1.5e-6 en h = 1e-7 (T = 0.25) y 2.2e-6 en h = 3.16e-7 (T = 0.75); en la direccion del gradiente si (<= 2.2e-8). (c) mal planteada y falsa: comparaba un recuento por incognita con uno por direccion; a lo largo de una direccion se cruzan 1-3 ramas en h = 1e-6 y 16-23 en h = 1e-5, con 3 a 9 millones de indicadores | `results/gradcheck_long.json` | Ninguno en el codigo; la cota de las direcciones aleatorias sigue siendo 1e-5 (peor valor medido 2.2e-6). Otro dato contra lo previsto en el plan: a T = 0.75 el estado ya no es suave (el salto maximo entre celdas se divide por 1.4 al doblar la malla, no por 2), asi que ese caso queda como "con frente", no como verificacion en regimen suave |
 | 2026-12-03 | Texto del notebook "el gradiente solo cumple 1e-6 si el limitador es suave" y su revision | La frase original de Claude; la revision externa la dio por falsa ("van Leer da 2.0e-9 y minmod 2.1e-8 en el estado suave") | Las dos cosas se apoyaban en cifras con el mejor h de una derivada direccional. Con el gradiente completo y h fijados (tabla de `gradcheck_limiters.json`) la frase no es falsa sino imprecisa: en el estado suave los tres limitadores coinciden con diferencias finitas en h = 1e-7 (8.5e-8 a 8.9e-8), pero solo van Albada cumple en toda la ventana (van Leer falla en h = 1e-6, minmod en 1e-6 y 3.16e-7); en reposo van Leer y minmod no convergen a ningun h | Al medir el punto 1.6 | El texto se reescribira en la fase 5 con esa tabla |
 | 2026-12-03 | Van Albada en reposo no cumple en h = 1e-6 (1.62e-6): hipotesis de la autora y prediccion de Claude antes de medir | Hipotesis: no es una rama sino truncamiento O(h^2) con constante grande por eps (derivadas terceras ~ 1 / eps). Prediccion: pendiente 2.0 +- 0.1 entre h = 1e-6 y 1e-5, aplanandose hacia 1e-4; error proporcional a 1 / eps (x100 al dividir eps por 100); error no concentrado | Confirmada casi entera. Pendientes con eps = 1e-8: 2.00, 2.00, 1.97 entre 3.16e-7 y 1e-5, y 1.77 entre 3.16e-5 y 1e-4. Error no concentrado (las 20 peores incognitas llevan el 27-46 %). Desviacion: al dividir eps por 100 el error se multiplica por 79-89, no por 100 (no se ha medido por que) | `results/gradcheck_eps.json` (eps = 1e-6, 1e-8, 1e-10; h de 1e-4 a 1e-7) | Ninguno: eps no se cambia. Consecuencia para el informe: eps es un compromiso (cuanto menor, mas se parece a un limitador con pico y mayor es el error de las diferencias finitas a h dado) |
+| 2026-12-03 | Prueba de mutacion de HLLC: prediccion antes de medir | Prediccion de Claude: "las cuatro mutaciones hacen fallar Sod; al menos una (min -> max en SL) no hace fallar ningun otro test" | Las dos partes fallan. Quitar el termino p/q de la energia del estado estrella NO hace fallar Sod: con el mismo error en JAX y en NumPy solo fallaba un test, y de rebote (`test_split_xy_asymmetry_is_truncation_error`). Y min -> max si hace fallar otro test (`test_hllc_mirror_symmetry`). Hueco real de la bateria: un error en el flujo de energia pasaba Sod, la convergencia y la conservacion | `tools/mutate_hllc.py` (4 mutaciones x 2 alcances, 27 tests de fisica) | Tests directos del flujo contra valores externos al codigo: contacto aislado (valor analitico exacto) y un caso calculado a mano en el docstring. El caso a mano detecta las cuatro mutaciones en los dos alcances |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -152,6 +153,27 @@ celdas vecinas al pasar de 32 a 64 celdas: 2 si el campo esta resuelto, hacia
   en T = 0.5 la presion empieza a empinarse (1.63). CFL final 0.29-0.30.
 - Con 3.0, 6.1 y 9.1 millones de indicadores, una diferencia finita a lo largo
   de una direccion cruza muy pocas ramas: 0-3 en h <= 1e-6.
+
+### Prueba de mutacion de HLLC (`tools/mutate_hllc.py`, 2026-12-03)
+Tests que fallan de los 27 de `test_euler.py`, `test_solver.py` y
+`test_task9_solver.py`, ANTES de anadir los tests directos del flujo:
+
+| Mutacion | Solo en JAX | En JAX y en NumPy (mismo error) |
+|---|---|---|
+| M1 signo de (pR - pL) en S* | 19 | 13 (Sod, conservacion, orden, simetria) |
+| M2 min -> max en SL | 9 | 2 (simetria especular de HLLC y Sod) |
+| M3 sin el termino p/q en la energia estrella | 8 (ninguno es Sod) | 1 (asimetria x-y del esquema split) |
+| M4 FsL y FsR intercambiados | 15 | 9 |
+
+- Ninguna mutacion sobrevive, pero M3 con el mismo error en los dos solvers
+  solo la detectaba un test indirecto, y Sod la dejaba pasar.
+- Con el error solo en JAX, quien lo detecta casi siempre es JAX = NumPy (6 o 7
+  de los fallos): ese test detecta diferencias entre las dos versiones, no
+  errores de fisica comunes a ambas.
+- Despues de anadir `test_hllc_hand_computed_case` y
+  `test_hllc_isolated_contact_is_exact`: el caso a mano falla con las cuatro
+  mutaciones en los dos alcances; el contacto aislado solo con M4 (en un
+  contacto los terminos de M1 y M3 valen cero).
 
 ### Coste del gradiente (`results/cost.json`, n=64, van Albada, split)
 Medida corregida (VmHWM, 2026-12-02 por la noche, equipo enchufado). La tabla
