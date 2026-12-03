@@ -645,6 +645,81 @@ def plot_opt_field():
     _save(fig, "opt_field_reg.png")
 
 
+# --------------------------------------------- medidas sin figura (fase 2)
+def compute_toro123():
+    """Problema 123 de Toro (dos rarefacciones que casi hacen vacio): el
+    esquema no tiene ninguna garantia de positividad. Se mide si aparece
+    densidad o presion no positivas o NaN, en que paso, y los minimos."""
+    import jax
+    import jax.numpy as jnp
+    from dcfd import exact_riemann
+    from dcfd.euler import cons_to_prim, prim_to_cons
+    from dcfd.solver import STEPS
+
+    left, right, t_end = (1.0, -2.0, 0.4), (1.0, 2.0, 0.4), 0.15
+    ps, _ = exact_riemann.star_state(left, right)
+    out = dict(left=left, right=right, t_end=t_end, p_star=ps,
+               rho_star=left[0] * (ps / left[2]) ** (1.0 / 1.4), runs=[])
+    for n, cfl, scheme in ((100, 0.2, "split"), (200, 0.2, "split"), (400, 0.2, "split"),
+                           (100, 0.1, "split"), (100, 0.4, "split"), (100, 0.2, "unsplit")):
+        x = (np.arange(n) + 0.5) / n
+        W1 = np.stack([np.where(x < 0.5, left[0], right[0]), np.where(x < 0.5, left[1], right[1]),
+                       np.zeros(n), np.where(x < 0.5, left[2], right[2])])
+        U0 = prim_to_cons(jnp.asarray(np.repeat(W1[:, :, None], 2, axis=2)))
+        d = 1.0 / n
+        dt, nsteps = time_grid(U0, t_end, d, 1.0, cfl=cfl)
+        exact = exact_riemann.sample((x - 0.5) / t_end, left, right, 1.4)
+        for lim in ("vanalbada", "vanleer", "minmod"):
+            step = jax.jit(lambda U: STEPS[scheme](U, dt, d, 1.0, "outflow", "periodic", 1.4, lim))
+            U, first, rho_min, p_min = U0, None, np.inf, np.inf
+            for k in range(nsteps):
+                U = step(U)
+                W = np.asarray(cons_to_prim(U))
+                if not np.isfinite(W).all():
+                    first = first or dict(step=k + 1, kind="NaN")
+                    break
+                rho_min, p_min = min(rho_min, W[0].min()), min(p_min, W[3].min())
+                if first is None and (W[0].min() <= 0.0 or W[3].min() <= 0.0):
+                    first = dict(step=k + 1, kind="rho <= 0" if W[0].min() <= 0.0 else "p <= 0")
+            W = np.asarray(cons_to_prim(U))[:, :, 0]
+            err = np.mean(np.abs(W[[0, 1, 3]] - exact), axis=1)
+            out["runs"].append(dict(n=n, cfl=cfl, scheme=scheme, limiter=lim, nsteps=nsteps,
+                                    first_unphysical=first, rho_min=float(rho_min),
+                                    p_min=float(p_min), l1_rho_u_p=err.tolist()))
+    _dump("toro123.json", out)
+
+
+def compute_cfl_history():
+    """CFL maximo (sobre todos los pasos de la simulacion) en cada iteracion
+    de una optimizacion de A y otra de B, configuracion completa. El paso de
+    tiempo es fijo: se mide si los estados que visita Adam lo desbordan."""
+    import jax
+    from dcfd import optimize as opt
+
+    PA = opt.make_problem_a()
+    ra = opt.solve_a(PA, PA["theta_ref"], lr=0.02, iters=400)
+    cfl_a = np.asarray(jax.jit(jax.vmap(lambda t: opt.trajectory_max_cfl(PA, t)))(ra["theta_hist"]))
+    PB = opt.make_problem_b()
+    step = opt.optax.cosine_decay_schedule(0.01, 1000)
+    run = jax.jit(lambda q: opt.run_adam(PB["loss"], q, step, 1000,
+                                         record=lambda q: opt.trajectory_max_cfl(PB, q)))
+    _, loss_b, cfl_b = run(PB["q_start"])
+    cfl_b = np.asarray(cfl_b)
+    out = {}
+    for name, P, c, x_true in (("A", PA, cfl_a, PA["theta_true"]),
+                               ("B", PB, cfl_b, np.log(np.asarray(PB["rho_true"])))):
+        out[name] = dict(n=P["n"], nsteps=P["nsteps"], dt=P["dt"], cfl_design=0.3,
+                         cfl_target=float(opt.trajectory_max_cfl(P, x_true)),
+                         cfl_start=float(c[0]), cfl_max=float(c.max()),
+                         iter_of_max=int(c.argmax()), cfl_final=float(c[-1]), history=c.tolist())
+    out["B"]["loss_final"] = float(loss_b[-1])
+    _dump("cfl_history.json", out)
+
+
+def _no_plot():
+    pass
+
+
 PARTS = {
     "sod": (compute_sod, plot_sod),
     "convergence": (compute_convergence, plot_convergence),
@@ -657,6 +732,8 @@ PARTS = {
     "opt_params": (compute_opt_params, plot_opt_params),
     "opt_field": (compute_opt_field, plot_opt_field),
     "opt_hessian": (compute_opt_hessian, plot_opt_hessian),
+    "toro123": (compute_toro123, _no_plot),
+    "cfl_history": (compute_cfl_history, _no_plot),
 }
 
 if __name__ == "__main__":

@@ -80,7 +80,8 @@ def make_problem_a(n=32, t_end=0.2, phys_true=PHYS_TRUE, phys_ref=PHYS_START,
     def loss(theta):
         return misfit(theta) / norm
 
-    return dict(loss=loss, final_state=final_state, theta_true=theta_true,
+    return dict(loss=loss, final_state=final_state,
+                initial_state=lambda theta: pulse_state(theta, n), theta_true=theta_true,
                 theta_ref=theta_ref, n=n, d=d, dt=dt, nsteps=nsteps, norm=norm,
                 limiter=limiter)
 
@@ -155,6 +156,24 @@ def final_cfl(problem, theta):
     return float(cfl_number(U, problem["dt"], problem["d"], problem["d"]))
 
 
+def trajectory_max_cfl(problem, x):
+    """Mayor numero CFL a lo largo de TODA la simulacion que parte de las
+    incognitas x (estado inicial y los nsteps estados siguientes). El paso de
+    tiempo es fijo y se calculo con el estado objetivo, asi que hay que
+    comprobar que los estados que visita el optimizador no lo desbordan."""
+    from .solver import STEPS
+
+    dt, d = problem["dt"], problem["d"]
+    U0 = problem["initial_state"](x)
+
+    def body(U, _):
+        U = STEPS[SCHEME](U, dt, d, d, "periodic", "periodic", 1.4, problem["limiter"])
+        return U, cfl_number(U, dt, d, d)
+
+    _, c = lax.scan(body, U0, None, length=problem["nsteps"])
+    return jnp.maximum(cfl_number(U0, dt, d, d), jnp.max(c))
+
+
 # ------------------------------------------------------------------ problema B
 def smoothness_penalty(q):
     """Media de los cuadrados de las diferencias entre celdas vecinas
@@ -207,7 +226,7 @@ def make_problem_b(n=32, t_end=0.1, limiter="vanalbada", cfl=0.3,
         return jnp.sqrt(jnp.sum(e * e) / jnp.sum(rho_true * rho_true)), jnp.max(jnp.abs(e))
 
     return dict(loss=loss, misfit_loss=misfit_loss, final_state=final_state,
-                density_error=density_error, rho_true=rho_true, q_start=q_start,
+                initial_state=initial_state, density_error=density_error, rho_true=rho_true, q_start=q_start,
                 n=n, d=d, dt=dt, nsteps=nsteps, norm=norm, limiter=limiter,
                 smooth_weight=smooth_weight)
 

@@ -211,3 +211,15 @@ def test_low_eigenvalue_table_counts_and_fractions():
     assert [r["rel"] for r in rows] == [1e-2, 1e-3, 1e-4]
     assert [r["n_below"] for r in rows] == [3, 2, 1]
     np.testing.assert_allclose([r["error_fraction"] for r in rows], [0.75, 0.5, 0.25])
+
+
+def test_trajectory_max_cfl_bounds_initial_and_final_states():
+    """El CFL maximo de la trayectoria no es menor que el del estado inicial
+    ni que el del final, y queda por debajo de 1 en el objetivo y en la partida."""
+    from dcfd.solver import cfl_number
+
+    P = _problem_a()
+    for theta in (P["theta_true"], P["theta_ref"]):
+        c = float(opt.trajectory_max_cfl(P, theta))
+        c0 = float(cfl_number(P["initial_state"](theta), P["dt"], P["d"], P["d"]))
+        assert c >= c0 and c >= opt.final_cfl(P, theta) - 1e-15 and c < 1.0

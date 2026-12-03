@@ -33,6 +33,7 @@
 | 2026-12-03 | Texto del notebook "el gradiente solo cumple 1e-6 si el limitador es suave" y su revision | La frase original de Claude; la revision externa la dio por falsa ("van Leer da 2.0e-9 y minmod 2.1e-8 en el estado suave") | Las dos cosas se apoyaban en cifras con el mejor h de una derivada direccional. Con el gradiente completo y h fijados (tabla de `gradcheck_limiters.json`) la frase no es falsa sino imprecisa: en el estado suave los tres limitadores coinciden con diferencias finitas en h = 1e-7 (8.5e-8 a 8.9e-8), pero solo van Albada cumple en toda la ventana (van Leer falla en h = 1e-6, minmod en 1e-6 y 3.16e-7); en reposo van Leer y minmod no convergen a ningun h | Al medir el punto 1.6 | El texto se reescribira en la fase 5 con esa tabla |
 | 2026-12-03 | Van Albada en reposo no cumple en h = 1e-6 (1.62e-6): hipotesis de la autora y prediccion de Claude antes de medir | Hipotesis: no es una rama sino truncamiento O(h^2) con constante grande por eps (derivadas terceras ~ 1 / eps). Prediccion: pendiente 2.0 +- 0.1 entre h = 1e-6 y 1e-5, aplanandose hacia 1e-4; error proporcional a 1 / eps (x100 al dividir eps por 100); error no concentrado | Confirmada casi entera. Pendientes con eps = 1e-8: 2.00, 2.00, 1.97 entre 3.16e-7 y 1e-5, y 1.77 entre 3.16e-5 y 1e-4. Error no concentrado (las 20 peores incognitas llevan el 27-46 %). Desviacion: al dividir eps por 100 el error se multiplica por 79-89, no por 100 (no se ha medido por que) | `results/gradcheck_eps.json` (eps = 1e-6, 1e-8, 1e-10; h de 1e-4 a 1e-7) | Ninguno: eps no se cambia. Consecuencia para el informe: eps es un compromiso (cuanto menor, mas se parece a un limitador con pico y mayor es el error de las diferencias finitas a h dado) |
 | 2026-12-03 | Prueba de mutacion de HLLC: prediccion antes de medir | Prediccion de Claude: "las cuatro mutaciones hacen fallar Sod; al menos una (min -> max en SL) no hace fallar ningun otro test" | Las dos partes fallan. Quitar el termino p/q de la energia del estado estrella NO hace fallar Sod: con el mismo error en JAX y en NumPy solo fallaba un test, y de rebote (`test_split_xy_asymmetry_is_truncation_error`). Y min -> max si hace fallar otro test (`test_hllc_mirror_symmetry`). Hueco real de la bateria: un error en el flujo de energia pasaba Sod, la convergencia y la conservacion | `tools/mutate_hllc.py` (4 mutaciones x 2 alcances, 27 tests de fisica) | Tests directos del flujo contra valores externos al codigo: contacto aislado (valor analitico exacto) y un caso calculado a mano en el docstring. El caso a mano detecta las cuatro mutaciones en los dos alcances |
+| 2026-12-03 | Problema 123 de Toro con van Albada: prediccion antes de medir | Prediccion de Claude: "van Albada da presion negativa o NaN, porque no es TVD y el problema roza el vacio" | Falsa: ni densidad ni presion no positivas ni NaN en ningun paso, con los tres limitadores, 100, 200 y 400 celdas, CFL 0.1, 0.2 y 0.4, split y unsplit (18 ejecuciones). Minimos con 400 celdas: densidad 1.86e-2 (van Albada), 2.03e-2 (van Leer), 1.82e-2 (minmod); presion 3.6e-3, 3.3e-3, 3.9e-3. Exacto: rho* = 2.19e-2, p* = 1.89e-3 | `results/toro123.json` | Ninguno. El esquema sigue sin garantia de positividad (no hay ningun limitador de positividad en el codigo): lo medido es que este caso no la rompe, no que no pueda romperse |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -174,6 +175,20 @@ Tests que fallan de los 27 de `test_euler.py`, `test_solver.py` y
   `test_hllc_isolated_contact_is_exact`: el caso a mano falla con las cuatro
   mutaciones en los dos alcances; el contacto aislado solo con M4 (en un
   contacto los terminos de M1 y M3 valen cero).
+
+### Positividad y CFL (`results/toro123.json`, `results/cfl_history.json`, 2026-12-03)
+- Problema 123 de Toro (izquierda (1, -2, 0.4), derecha (1, 2, 0.4), t = 0.15):
+  ningun valor no fisico en 18 ejecuciones (tabla en la entrada del registro).
+  Error L1 de la densidad con 100, 200 y 400 celdas: van Albada 9.4e-3, 5.3e-3,
+  2.8e-3; van Leer 6.8e-3, 3.9e-3, 2.0e-3; minmod 1.35e-2, 8.1e-3, 4.5e-3. La
+  densidad minima numerica con 400 celdas queda por DEBAJO de la exacta
+  (1.86e-2 frente a 2.19e-2 con van Albada).
+- CFL maximo sobre toda la simulacion en cada iteracion de Adam (paso de tiempo
+  fijo, calculado con el objetivo para CFL 0.3; configuracion completa):
+  problema A (400 iteraciones): 0.282 en la partida, maximo 0.306 (iteracion
+  61), 0.304 al final y en el objetivo. Problema B (1000 iteraciones): 0.282 en
+  la partida, maximo 0.301 (iteracion 31), 0.299 al final. Prediccion previa
+  (no pasa de 0.35): cumplida.
 
 ### Coste del gradiente (`results/cost.json`, n=64, van Albada, split)
 Medida corregida (VmHWM, 2026-12-02 por la noche, equipo enchufado). La tabla
