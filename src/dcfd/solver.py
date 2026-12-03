@@ -106,9 +106,14 @@ simulate_jit = jax.jit(
 
 
 # Memoria que guarda el modo inverso por cada paso de tiempo, medida en
-# "estados" (un estado = 4 nx ny numeros): 585 arrays, 157 estados en el
-# esquema split con van Albada (contado con jax.vjp de un paso, 64 x 64; la
-# medida de memoria da lo mismo, ~20 MB por paso frente a 0.125 MB por estado).
+# "estados" (un estado = 4 nx ny numeros), contada con jax.vjp de un paso en
+# 64 x 64 con van Albada:
+#   split:   585 arrays, 156.6 estados (19.6 MB; la medida de memoria da lo
+#            mismo, ~20 MB por paso frente a 0.125 MB por estado)
+#   unsplit: 387 arrays, 104.4 estados (13.1 MB)
+# El valor de abajo es el de split + van Albada, que es la configuracion con la
+# que se deriva en este trabajo. Con unsplit el tramo optimo seria algo mayor
+# (sqrt(nsteps / 104)); el valor por defecto NO se adapta al esquema.
 STEP_STORAGE_IN_STATES = 157.0
 
 

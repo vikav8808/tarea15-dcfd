@@ -604,6 +604,52 @@ def compute_opt_hessian():
         quadratic_model_loss=opt.quadratic_model(w, V, eq),
         misfit_final=field["main"]["misfit_final"],
         eigenvalues=w.tolist())
+
+    # modelo cuadratico frente a la perdida real a lo largo del error final de
+    # Adam: L(q* + s e) / (0.5 s^2 e^T H e). Control del efecto de seleccion:
+    # los mismos coeficientes en los autovectores con signos al azar.
+    import jax
+    import jax.numpy as jnp
+    from dcfd import euler
+
+    q_true = np.log(rho_true)
+    scales = [1e-4, 1e-3, 1e-2, 3e-2, 1e-1, 0.3, 1.0]
+
+    def ratios(problem, w_, V_, direction):
+        f = jax.jit(problem["misfit_loss"])
+        return [float(f(jnp.asarray(q_true + s * direction.reshape(q_true.shape))))
+                / opt.quadratic_model(w_, V_, s * direction) for s in scales]
+
+    e = eq.reshape(q_true.shape)
+    rng = np.random.default_rng(0)
+    coef = V.T @ eq
+    control = [ratios(P, w, V, V @ (coef * rng.choice([-1.0, 1.0], coef.size))) for _ in range(3)]
+    by_eps = {}
+    for eps in (1e-6, 1e-10):   # el del codigo es 1e-8
+        name = f"vanalbada_eps{eps:.0e}"
+        euler.LIMITERS[name] = lambda a, b, eps=eps: euler.vanalbada(a, b, eps=eps)
+        try:
+            Pe = opt.make_problem_b(n=field["n"], limiter=name)
+            we, Ve = opt.hessian_spectrum(Pe)
+            by_eps[f"{eps:.0e}"] = ratios(Pe, we, Ve, eq)
+        finally:
+            del euler.LIMITERS[name]
+    out["quadratic_scan"] = dict(
+        scales=scales, error_max_abs_q=float(np.abs(e).max()), ratio=ratios(P, w, V, eq),
+        ratio_random_signs=control, ratio_other_eps=by_eps,
+        note="ratio = L(q* + s e) / (0.5 s^2 e^T H e); e = error final de Adam en q")
+
+    # reparto de la perdida (sin ponderar) entre las cuatro variables conservadas
+    target = np.asarray(P["final_state"](jnp.asarray(q_true)))
+
+    def by_variable(q):
+        r = np.asarray(P["final_state"](jnp.asarray(q))) - target
+        part = (r ** 2).sum(axis=(1, 2))
+        return (part / part.sum()).tolist()
+
+    out["loss_fraction_by_variable"] = dict(
+        variables=["rho", "rho u", "rho v", "E"],
+        start=by_variable(np.zeros_like(q_true)), adam_final=by_variable(q_true + e))
     _dump("opt_hessian.json", out)
 
 
@@ -614,25 +660,59 @@ def plot_opt_hessian():
 def compute_opt_lbfgs():
     """Problema B con L-BFGS en vez de Adam (misma partida, sin regularizar,
     32 x 32): separa lo que es del optimizador de lo que es del mal
-    condicionamiento. 3000 iteraciones, ~6 min."""
+    condicionamiento. Coste real de cada ejecucion: evaluaciones de perdida +
+    gradiente y tiempo de pared (comparar por iteraciones no es justo: L-BFGS
+    hace una busqueda lineal). Tarda ~12 min."""
     import time
     from dcfd import optimize as opt
 
+    def timed(fn):
+        t0 = time.perf_counter()
+        out = fn()
+        return out, time.perf_counter() - t0
+
     P = opt.make_problem_b()
-    t0 = time.perf_counter()
-    r = opt.solve_b_lbfgs(P, iters=3000)
-    elapsed = time.perf_counter() - t0
-    adam = _load("opt_field.json")["main"]
+    Preg = opt.make_problem_b(smooth_weight=0.1)
+    # compilacion: la misma funcion con 2 iteraciones (no depende de la longitud del scan)
+    _, c_adam = timed(lambda: opt.solve_b(P, lr=0.01, iters=2))
+    _, c_lbfgs = timed(lambda: opt.solve_b_lbfgs(P, iters=2))
+    ra, t_adam = timed(lambda: opt.solve_b(P, lr=0.01, iters=1000))
+    rr, t_reg = timed(lambda: opt.solve_b(Preg, lr=0.01, iters=1000))
+    r1, t_l1 = timed(lambda: opt.solve_b_lbfgs(P, iters=1000))
+    r, t_l3 = timed(lambda: opt.solve_b_lbfgs(P, iters=3000))
+    # las 1000 primeras iteraciones de la ejecucion larga no tienen por que ser
+    # identicas bit a bit a la corta (son dos programas compilados distintos):
+    # se guarda cuanto difieren
+    same = np.abs(r["misfit"][:1001] / r1["misfit"] - 1.0)
+
+    def row(name, res, iters, evals, seconds, compile_s):
+        return dict(run=name, iters=iters, value_and_grad_evals=int(evals),
+                    monitor_forward_sims=iters + 1, seconds_total=seconds,
+                    seconds_compile_estimate=compile_s,
+                    misfit=float(res["misfit"][iters]), err_l2=float(res["err_l2"][iters]),
+                    err_max=float(res["err_max"][iters]))
+
+    ls = r["linesearch_steps"]
     marks = [0, 10, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 2500, 3000]
     _dump("opt_lbfgs.json", dict(
-        n=P["n"], nsteps=P["nsteps"], iters=3000, memory=10, seconds=elapsed,
+        n=P["n"], nsteps=P["nsteps"], iters=3000, memory=10,
+        cost=[row("Adam (coseno)", ra, 1000, 1000, t_adam, c_adam),
+              row("Adam + suavidad 0.1", rr, 1000, 1000, t_reg, c_adam),
+              row("L-BFGS, 1000 iteraciones", r1, 1000, r1["linesearch_steps"].sum(), t_l1, c_lbfgs),
+              row("L-BFGS, 3000 iteraciones", r, 3000, ls.sum(), t_l3, c_lbfgs)],
+        cost_note="value_and_grad_evals: una simulacion directa y una inversa cada una. "
+                  "monitor_forward_sims: simulacion extra por iteracion solo para registrar "
+                  "la perdida sin regularizar (no la usa el optimizador). seconds_total "
+                  "incluye compilar; seconds_compile_estimate es la misma funcion con 2 iteraciones.",
+        linesearch_steps_max=int(ls.max()), linesearch_steps_mean=float(ls.mean()),
+        short_vs_long_run_max_rel_diff=float(same.max()),
+        short_vs_long_run_rel_diff_at_1000=float(same[-1]),
         marks=[dict(iter=k, misfit=float(r["misfit"][k]), err_l2=float(r["err_l2"][k]),
-                    err_max=float(r["err_max"][k])) for k in marks],
+                    err_max=float(r["err_max"][k]),
+                    value_and_grad_evals=int(ls[:k].sum())) for k in marks],
         misfit_max_jump=float((r["misfit"][1:] / r["misfit"][:-1]).max()),
-        adam_1000=dict(misfit=adam["misfit_final"], err_l2=adam["err_l2_final"],
-                       err_max=adam["err_max_final"]),
         misfit=r["misfit"].tolist(), err_l2=r["err_l2"].tolist(), err_max=r["err_max"].tolist(),
-        rho=r["rho"].tolist()))
+        linesearch_steps=ls.tolist(), rho=r["rho"].tolist()))
 
 
 def plot_opt_field():

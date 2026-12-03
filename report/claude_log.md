@@ -37,6 +37,9 @@
 | 2026-12-03 | Paso 3 (revisado): tamano del tramo del checkpointing, detectado por la autora | `split_steps` usaba tramos de sqrt(nsteps) pasos | El optimo sqrt(nsteps) supone que guardar un estado cuesta lo mismo que guardar los intermedios de un paso. Medido: un estado son 0.125 MB y los intermedios de un paso 19.6 MB (585 arrays, 157 estados, contados con `jax.vjp`). El optimo es sqrt(nsteps / 157): con 2048 pasos se guardaba 5.3 veces mas memoria de la necesaria (893 MB frente a 167 MB) | Cuenta de la autora; confirmada con `results/cost_segment.json` (14 medidas, un proceso cada una) | Tramo por defecto sqrt(nsteps / 157) (`STEP_STORAGE_IN_STATES`); `n_inner` configurable; el gradiente es identico con todos los tramos (test parametrizado). El criterio de `test_split_steps_adds_up` cambia: del antiguo "n_outer + n_inner <= 2 sqrt(nsteps) + 2" (que codificaba el supuesto erroneo) a "a menos de un 10 % del minimo del modelo de memoria" |
 | 2026-12-03 | Prediccion antes de medir el tramo optimo | Prediccion de Claude: memoria anadida de 100 a 250 MB con 2048 pasos; tiempo entre un 5 % y un 30 % MAYOR por las entradas y salidas de `jax.checkpoint` | Memoria: cumplida (167 MB; la estimacion de la autora era 145 MB). Tiempo: falsa. No empeora en ninguna de las 14 medidas: 17.50 s frente a 17.59 s (2048 pasos), 8.70 s frente a 9.96 s (1024) y 1.40 s frente a 2.30 s (256, tramo de 1 paso) | `results/cost_segment.json`; las tres repeticiones de cada medida no se solapan en 256 y 1024 pasos | Ninguno. No se ha medido por que el tramo de 1 paso es un 39 % mas rapido con 256 pasos |
 | 2026-12-03 | Problema B: "esta mal condicionado, por eso el campo no se recupera" (conclusion del paso 4), puesto en duda por la autora | Claude atribuyo al mal condicionamiento del hessiano (6.4e5) que el error de la densidad se quedara en 2.3e-3, y concluyo que "sin regularizacion las escalas de malla no se pueden reconstruir" | Falso tal como estaba escrito: el hessiano no es singular y no hay ruido. Con L-BFGS, misma partida y sin regularizar, el error L2 baja a 3.1e-5 en 1000 iteraciones y a 3.5e-7 en 3000 (perdida 8.2e-13 y 5.4e-17), y sigue bajando. El resultado con Adam mezclaba optimizador y condicionamiento; el mal condicionamiento hace lenta la convergencia, no la impide | `results/opt_lbfgs.json` (parte `opt_lbfgs`, 335 s); test `test_b_lbfgs_recovers_the_field` a 16 x 16 (error 1.2e-9 en 200 iteraciones) | `solve_b_lbfgs` en `optimize.py`. La conclusion del notebook se reescribira: el campo es recuperable en este experimento gemelo sin ruido; con Adam y 1000 iteraciones no se llega. Prediccion previa de Claude (error < 1e-5 y perdida < 1e-12 en 1000 iteraciones): la perdida si (8.2e-13), el error no (3.1e-5) |
+| 2026-12-03 | Problema B: por que el modelo cuadratico del hessiano predice 12 veces mas perdida que la real | Claude lo atribuyo a que "el error no es pequeno frente a la escala sqrt(eps) = 1e-4 del limitador", sin medirlo; la revision propuso otra causa (las pendientes por celda del campo, ~0.04) | Las dos explicaciones son falsas. Medido: L(q* + s e) / (0.5 s^2 e^T H e) vale 0.993, 0.937, 0.859, 0.664, 0.349 y 0.081 para s = 1e-3, 1e-2, 3e-2, 0.1, 0.3 y 1: se separa mas de un 10 % entre amplitudes maximas de 1.5e-4 y 4.6e-4, mucho antes que la pendiente por celda (mediana 0.014). Y la curva NO depende de eps: con eps = 1e-6 y 1e-10 sale igual hasta el tercer decimal (0.948 y 0.938 en s = 1e-2; 0.081 en s = 1) | `results/opt_hessian.json`, bloque `quadratic_scan` | Explicacion de sqrt(eps) retirada. Lo que si se ha medido es un efecto de seleccion: con los mismos coeficientes en los autovectores del hessiano y signos al azar (3 sorteos) el cociente en s = 1 es 1.81-1.86, no 0.08, y no pasa del 10 % hasta s = 0.3. La direccion en la que acaba Adam es justo una en la que la no linealidad baja la perdida. Que produce la no linealidad a amplitudes de 1e-4 NO esta medido |
+| 2026-12-03 | Medir el coste real de L-BFGS frente a Adam | Claude anadio a `run_all.py` un `assert` que exigia que las 1000 primeras iteraciones de la ejecucion de 3000 fueran identicas bit a bit a las de la ejecucion de 1000 | Supuesto falso y sin comprobar: son dos programas compilados distintos y difieren en 1.5e-10 relativo. El `assert` salto al final de un calculo de 11 minutos, que hubo que repetir | `AssertionError` al terminar la parte `opt_lbfgs` | Se guarda la diferencia en lugar de exigir igualdad (`short_vs_long_run_max_rel_diff`) |
+| 2026-12-03 | Limitacion "la perdida sin ponderar la domina la energia" (propuesta en la revision) | Se iba a escribir tal cual en el notebook | Falsa: la domina la densidad. Fraccion de la perdida por variable (rho, rho u, rho v, E): 83.8 %, 9.1 %, 4.2 %, 2.9 % en la partida de B y 65.8 %, 12.5 %, 7.4 %, 14.3 % al final de Adam | `results/opt_hessian.json`, bloque `loss_fraction_by_variable` | La limitacion se escribe con el reparto medido |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -313,10 +316,14 @@ Sin checkpointing (39 pasos no lo justifican).
 
   Con el criterio anterior (absoluto, 1e-4 sobre J^T J / norma) eran 73
   autovalores y el 91.5 % (97.7 % en la ejecucion de paso constante).
-- El modelo cuadratico, (1/2) e^T H e, predice una perdida de 3.0e-6 para el error final; la
-  real es 2.4e-7 (12 veces menos): el error no es pequeno frente a la escala
-  sqrt(eps) = 1e-4 del limitador, asi que la aproximacion cuadratica es solo
-  orientativa.
+- El modelo cuadratico, (1/2) e^T H e, predice una perdida de 3.0e-6 para el
+  error final; la real es 2.4e-7 (12 veces menos). La explicacion que se daba
+  aqui (escala sqrt(eps) del limitador) se ha retirado: medido el 2026-12-03,
+  no depende de eps (ver la entrada del registro y `quadratic_scan`).
+- No hecho: la comparacion del condicionamiento entre mallas (16, 24, 32 y 48
+  en las mismas condiciones). La frase "el mal condicionamiento se agrava al
+  refinar" comparaba 16 x 16 y 32 x 32 con distinto tiempo final y no tiene
+  respaldo; se quita del notebook.
 - Tests rapidos a 16 x 16, 200 iteraciones: pasan con las cotas fijadas antes
   del cambio de paso (no se han tocado).
 
@@ -339,8 +346,22 @@ Misma malla, partida y perdida que la ejecucion principal (sin regularizar);
   menor que Adam con regularizacion, sin regularizar.
 - Sigue convergiendo en la iteracion 3000 (el error se divide por ~10 cada
   1000 iteraciones): no se ha llegado a un suelo.
-- No comparado: el coste por iteracion (cada iteracion de L-BFGS evalua la
-  perdida varias veces). En tiempo total, 1000 iteraciones son 125 s.
+- Coste real (la busqueda lineal casi siempre acepta el primer paso: 1.025
+  evaluaciones por iteracion de media, maximo 2):
+
+| Ejecucion | Iteraciones | Evaluaciones de perdida + gradiente | Tiempo total (s) | De ellos, compilar (s) | Error L2 de rho0 |
+|---|---|---|---|---|---|
+| Adam (coseno) | 1000 | 1000 | 108 | 11 | 2.3e-3 |
+| Adam + suavidad 0.1 | 1000 | 1000 | 110 | 11 | 1.5e-4 |
+| L-BFGS | 1000 | 1027 | 122 | 16 | 3.1e-5 |
+| L-BFGS | 3000 | 3076 | 317 | 16 | 3.5e-7 |
+
+  Cada evaluacion es una simulacion directa y una inversa. Todas las
+  ejecuciones hacen ademas una simulacion directa por iteracion solo para
+  registrar la perdida sin regularizar. El numero de evaluaciones de L-BFGS es
+  el contador de pasos de la busqueda lineal de Optax, no un recuento propio.
+  A igual numero de evaluaciones (1000 frente a 1027), L-BFGS tarda un 9 % mas
+  sin contar la compilacion y deja un error 75 veces menor.
 
 ### Coste de un gradiente (`results/opt_cost.json`, malla 32 x 32, mediana de 5)
 | Problema | Incognitas | Pasos | Tiempo (ms) | ms por paso |

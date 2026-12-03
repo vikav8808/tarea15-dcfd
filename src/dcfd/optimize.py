@@ -255,10 +255,13 @@ def solve_b(problem, lr=0.01, iters=1000, schedule="cosine"):
 
 def solve_b_lbfgs(problem, iters=1000, memory=10):
     """Problema B con L-BFGS (optax.lbfgs, busqueda lineal de zoom) en vez de
-    Adam, desde la misma partida. Mismo registro que solve_b. Sirve para
-    separar que parte del error que deja Adam es del optimizador y que parte
-    del mal condicionamiento. Cada iteracion evalua la perdida varias veces
-    (busqueda lineal): no cuesta lo mismo que una de Adam."""
+    Adam, desde la misma partida. Mismo registro que solve_b, mas
+    `linesearch_steps`: evaluaciones de perdida + gradiente de cada iteracion
+    (cada paso de la busqueda lineal es una; Adam hace exactamente una por
+    iteracion). Sirve para separar que parte del error que deja Adam es del
+    optimizador y que parte del mal condicionamiento."""
+    import optax.tree_utils as otu
+
     loss = problem["loss"]
     opt = optax.lbfgs(memory_size=memory)
     value_and_grad = optax.value_and_grad_from_state(loss)
@@ -268,16 +271,18 @@ def solve_b_lbfgs(problem, iters=1000, memory=10):
         q, state = carry
         value, grad = value_and_grad(q, state=state)
         updates, state = opt.update(grad, state, q, value=value, grad=grad, value_fn=loss)
-        return (optax.apply_updates(q, updates), state), record(q)
+        return (optax.apply_updates(q, updates), state), (record(q), otu.tree_get(
+            state, "num_linesearch_steps"))
 
     def run(q0):
-        (q, _), rec = lax.scan(body, (q0, opt.init(q0)), None, length=iters)
+        (q, _), (rec, ls) = lax.scan(body, (q0, opt.init(q0)), None, length=iters)
         rec = jax.tree.map(lambda a, b: jnp.concatenate([a, b[None]]), rec, record(q))
-        return q, rec
+        return q, rec, ls
 
-    q, (misfit, err_l2, err_max) = jax.jit(run)(problem["q_start"])
+    q, (misfit, err_l2, err_max), ls = jax.jit(run)(problem["q_start"])
     return dict(q=np.asarray(q), rho=np.exp(np.asarray(q)), misfit=np.asarray(misfit),
-                err_l2=np.asarray(err_l2), err_max=np.asarray(err_max))
+                err_l2=np.asarray(err_l2), err_max=np.asarray(err_max),
+                linesearch_steps=np.asarray(ls))
 
 
 def error_spectrum(err):
