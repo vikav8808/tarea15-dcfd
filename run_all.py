@@ -337,13 +337,8 @@ def compute_opt_field():
                     rho=res["rho"].tolist(), error_spectrum=E.tolist(),
                     error_fraction_k_ge_8=float(E[8:].sum() / E.sum()))
 
-    # por que la perdida y el error de la densidad no bajan a la vez
+    # sensibilidad modo a modo (el espectro del hessiano va en opt_hessian)
     modes = [(1, 0), (4, 0), (8, 0), (12, 0), (16, 0), (1, 1), (8, 8), (12, 12), (16, 16)]
-    w, V = opt.hessian_spectrum(P)
-    eq = (np.log(r["rho"]) - np.log(rho_true)).ravel()
-    c2 = (V.T @ eq) ** 2
-    low = w < 1e-4
-    k_min, E_min = opt.error_spectrum(V[:, 0].reshape(P["n"], P["n"]))
     out = dict(
         n=P["n"], nsteps=P["nsteps"], dt=P["dt"], lr=lr, iters=iters,
         schedule="cosine_decay_schedule(lr, iters)",
@@ -352,11 +347,6 @@ def compute_opt_field():
         constant_lr=dict(main=summary(rc), regularized=dict(weight=weight, **summary(rrc))),
         mode_sensitivity=[dict(kx=kx, ky=ky, loss_per_energy=v)
                           for (kx, ky), v in zip(modes, opt.mode_sensitivity(P, modes))],
-        hessian=dict(eig_max=float(w[-1]), eig_min=float(w[0]), cond=float(w[-1] / w[0]),
-                     n_eig_below_1em4=int(low.sum()),
-                     error_fraction_in_eig_below_1em4=float(c2[low].sum() / c2.sum()),
-                     least_visible_fraction_k_ge_8=float(E_min[8:].sum() / E_min.sum()),
-                     quadratic_model_loss=float(eq @ (V * w) @ V.T @ eq)),
         cfl_final=float(cfl_number(P["final_state"](np.log(r["rho"])), P["dt"], P["d"], P["d"])))
     _dump("opt_field.json", out)
 
@@ -372,6 +362,36 @@ def compute_opt_field():
         cost.append(dict(problem=name, unknowns=unknowns, n=prob["n"], nsteps=prob["nsteps"],
                          t_grad=t, t_grad_per_step=t / prob["nsteps"], runs=runs))
     _dump("opt_cost.json", cost)
+
+
+def compute_opt_hessian():
+    """Espectro del hessiano de la perdida del problema B en la solucion
+    verdadera (H = 2 J^T J / norma) y reparto del error final de la ejecucion
+    principal entre sus autovectores. Lee la densidad recuperada de
+    opt_field.json (no repite la optimizacion)."""
+    from dcfd import optimize as opt
+
+    field = _load("opt_field.json")
+    P = opt.make_problem_b(n=field["n"])
+    assert P["nsteps"] == field["nsteps"]
+    rho_true = np.asarray(P["rho_true"])
+    w, V = opt.hessian_spectrum(P)
+    eq = (np.log(np.array(field["main"]["rho"])) - np.log(rho_true)).ravel()  # error en q
+    _, E_min = opt.error_spectrum(V[:, 0].reshape(P["n"], P["n"]))
+    out = dict(
+        n=P["n"], nsteps=P["nsteps"], definition="H = 2 J^T J / norm; L ~ 0.5 dq^T H dq",
+        eig_max=float(w[-1]), eig_min=float(w[0]), cond=float(w[-1] / w[0]),
+        low_eig_rel=opt.LOW_EIG_REL,   # umbral principal; la tabla da los tres
+        low_eig_table=opt.low_eigenvalue_table(w, V, eq),
+        least_visible_fraction_k_ge_8=float(E_min[8:].sum() / E_min.sum()),
+        quadratic_model_loss=opt.quadratic_model(w, V, eq),
+        misfit_final=field["main"]["misfit_final"],
+        eigenvalues=w.tolist())
+    _dump("opt_hessian.json", out)
+
+
+def plot_opt_hessian():
+    pass  # sin figura propia: los numeros se citan en el notebook y el informe
 
 
 def plot_opt_field():
@@ -438,6 +458,7 @@ PARTS = {
     "cost": (compute_cost, plot_cost),
     "opt_params": (compute_opt_params, plot_opt_params),
     "opt_field": (compute_opt_field, plot_opt_field),
+    "opt_hessian": (compute_opt_hessian, plot_opt_hessian),
 }
 
 if __name__ == "__main__":

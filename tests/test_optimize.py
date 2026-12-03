@@ -149,3 +149,51 @@ def test_time_gradient_excludes_compilation():
     P = opt.make_problem_b(n=8, t_end=0.02)
     t, runs = opt.time_gradient(P["loss"], P["q_start"], repeats=3)
     assert len(runs) == 3 and 0.0 < t < 1.0  # compilar tarda varios segundos
+
+
+# ------------------------------------------------------------------- hessiano
+def test_hessian_spectrum_matches_jax_hessian():
+    """En la solucion, hessian_spectrum (2 J^T J / norma) es el hessiano de la
+    perdida: se compara con jax.hessian en una malla 8 x 8 (64 incognitas)."""
+    import jax
+
+    P = opt.make_problem_b(n=8)
+    q_true = jnp.log(P["rho_true"])
+    H = np.asarray(jax.hessian(P["misfit_loss"])(q_true)).reshape(64, 64)
+    w, V = opt.hessian_spectrum(P)
+    H_gn = (V * w) @ V.T
+    scale = np.abs(H).max()
+    np.testing.assert_allclose(H_gn, H, rtol=0, atol=1e-9 * scale)
+    np.testing.assert_allclose(w, np.linalg.eigvalsh(H), rtol=1e-7, atol=1e-10 * w[-1])
+
+
+def test_quadratic_model_is_half_dq_H_dq():
+    """L(q_v + dq) -> (1/2) dq^T H dq cuando dq -> 0 (y no dq^T H dq): el
+    cociente tiende a 1 y su distancia a 1 decrece con la amplitud."""
+    P = opt.make_problem_b(n=8)
+    q_true = jnp.log(P["rho_true"])
+    w, V = opt.hessian_spectrum(P)
+    dq = np.asarray(jax_normal((8, 8), 3))
+    ratios = []
+    for s in (1e-3, 1e-4):
+        L = float(P["misfit_loss"](q_true + s * dq))
+        ratios.append(L / opt.quadratic_model(w, V, s * dq))
+    assert abs(ratios[0] - 1.0) < 1e-2
+    assert abs(ratios[1] - 1.0) < 1e-3
+
+
+def jax_normal(shape, seed):
+    import jax
+
+    return jax.random.normal(jax.random.PRNGKey(seed), shape)
+
+
+def test_low_eigenvalue_table_counts_and_fractions():
+    """Caso de juguete con espectro conocido: autovalores 1, 1e-2.5, 1e-3.5 y
+    1e-5 y un error con componentes (1, 1, 1, 1) en los autovectores."""
+    w = np.array([1e-5, 10 ** -3.5, 10 ** -2.5, 1.0])
+    V = np.eye(4)
+    rows = opt.low_eigenvalue_table(w, V, np.ones(4))
+    assert [r["rel"] for r in rows] == [1e-2, 1e-3, 1e-4]
+    assert [r["n_below"] for r in rows] == [3, 2, 1]
+    np.testing.assert_allclose([r["error_fraction"] for r in rows], [0.75, 0.5, 0.25])

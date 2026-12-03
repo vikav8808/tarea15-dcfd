@@ -21,6 +21,9 @@
 | 2026-12-02 | Paso 3: medir el coste en memoria del gradiente (`src/dcfd/cost.py`, codigo escrito en el chat) | Una medida basada en `resource.getrusage(...).ru_maxrss`, con cada configuracion en un proceso nuevo "para que el pico no se arrastre" | Error del codigo: en Linux `ru_maxrss` se hereda del proceso padre a traves de fork/exec. La "memoria base" (1239.4921875 MB) no era la del proceso medido sino la de `run_all.py`, y tapaba todo lo que quedara por debajo: de ahi salieron las frases "el checkpointing no supera la base" y "+0 MB", que no median nada. La memoria del gradiente normal tambien estaba mal (+520 MB con 64 pasos; real 1272 MB) | La base era identica al byte en los doce procesos independientes de `cost.json`. Comprobado despues con un padre que reserva 0, 400 y 1200 MB: el hijo da `ru_maxrss` = 12, 412 y 1212 MB y `VmHWM` = 9.6 MB en los tres casos | Medida con `VmHWM` de `/proc/self/status`, mas la memoria anadida por las llamadas ya compiladas (reiniciando el pico con `/proc/self/clear_refs`); `tests/test_cost.py` reproduce el fallo (hijo: VmHWM 151 MB, ru_maxrss 1663 MB con un padre de 1.5 GB); barrido repetido y ampliado hasta 2048 pasos |
 | 2026-12-02 | Repetir el barrido de coste con la medida corregida | Un primer barrido nuevo cuyos tiempos salian hasta un 60 % mas lentos y con mucha dispersion, que estuve a punto de guardar como resultado | El portatil estaba funcionando con bateria (y se enchufo a mitad del barrido): los tiempos no eran comparables entre si ni con los anteriores. La memoria no cambiaba | Al comparar con los tiempos de la tarde (0.29 s frente a 0.43-0.60 s el mismo gradiente) y mirar `/sys/class/power_supply` | Barrido repetido entero con el equipo enchufado; cada medida guarda `on_ac_power` |
 | 2026-12-02 | Explicaciones causales del notebook (revision pregunta a pregunta) | Frases dadas como hechos: "el gradiente cuesta 10 simulaciones por escribir y leer los intermedios", "el checkpointing es mas rapido porque maneja menos memoria", "solo se cumple 1e-6 si el limitador es suave", "el error esta en los modos que el esquema disipa" | Ninguna estaba medida: las dos primeras son hipotesis; la tercera es falsa tal como esta escrita (van Leer y minmod cumplen 1e-6 en el estado suave); la cuarta contradice el propio dato de `mode_sensitivity` (factor 8-34 de un efecto de 2300) | Preguntando por la medida que respalda cada frase | En la seccion de coste del notebook ya no se afirma ninguna causa sin medida. El resto de frases (limitador, disipacion, condicionamiento "al refinar") sigue pendiente de corregir |
+| 2026-12-03 | Paso 4, problema B: espectro del hessiano (`hessian_spectrum`), detectado en una revision externa | Una funcion que devolvia los autovalores de J^T J / norma y los llamaba "hessiano de la perdida" | Factor 2: como L = r.r / norma, el hessiano en la solucion es 2 J^T J / norma. Los autovalores citados (2.8e-7 a 0.18) eran la mitad de los verdaderos (5.7e-7 a 0.37). La frase "L ~ dq^T H dq" solo era cierta con la matriz que se calculaba, no con el hessiano; el numero de condicion (6.4e5) y la prediccion del modelo cuadratico (3.0e-6) no cambian | Revision externa; confirmado derivando el factor y comparando con `jax.hessian` en malla 8 x 8 (diferencia maxima 5.8e-15 relativa con el factor 2) | `hessian_spectrum` devuelve 2 J^T J / norma; `quadratic_model` = (1/2) dq^T H dq; tests `test_hessian_spectrum_matches_jax_hessian` y `test_quadratic_model_is_half_dq_H_dq`; el espectro pasa a `results/opt_hessian.json` (parte `opt_hessian` de `run_all.py`) |
+| 2026-12-03 | Plan de la correccion del hessiano: umbral de "autovalor pequeno" relativo al maximo | Claude propuso "lambda < 5.6e-4 lambda_max, el mismo conjunto de 73" | Afirmado sin calcular: 1e-4 / 0.1828 = 5.47e-4, no 5.6e-4, y hay un autovalor en 5.52e-4 lambda_max. Con 5.6e-4 son 74 autovalores y el 91.8 % del error, no 73 y el 91.5 % | Al calcular el espectro de 32 x 32 antes de hacer el commit | Se descarta ese umbral (elegido para reproducir un recuento). Criterio nuevo, fijado por la autora sin mirar el resultado: 1e-3 lambda_max como principal y tabla con 1e-2, 1e-3 y 1e-4 |
+| 2026-12-03 | Problema B: criterio de "direccion poco visible" del hessiano | Hasta ahora, umbral absoluto "autovalor < 1e-4" (sobre J^T J / norma), del que salian "73 autovalores con el 91.5 % del error" | No es un error de calculo sino de criterio: un umbral absoluto depende de la normalizacion de la perdida (con el factor 2 corregido el mismo numero 1e-4 selecciona otro conjunto) y se eligio despues de ver el espectro. Ademas, una sola cifra oculta cuanto depende del corte: la fraccion va del 54 % al 99 % | Al corregir el factor 2 del hessiano | Umbral relativo a lambda_max (`LOW_EIG_REL = 1e-3`) y tabla de tres umbrales en `results/opt_hessian.json` y en el notebook: 1e-2 -> 229 autovalores, 99.0 %; 1e-3 -> 93, 94.6 %; 1e-4 -> 30, 53.8 % |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -118,10 +121,21 @@ Sin checkpointing (39 pasos no lo justifican).
 - Principal: la perdida baja 6.6 ordenes de magnitud y el error de la densidad
   42 veces. El 99.5 % de la energia del error final esta en longitudes de onda
   <= 4 celdas; el error inicial estaba entero en la escala del dominio.
-- Hessiano en la solucion: autovalores entre 2.8e-7 y 0.18 (condicion 6.4e5);
-  los 73 autovalores por debajo de 1e-4 contienen el 91.5 % del error final
-  (97.7 % en la ejecucion de paso constante).
-- El modelo cuadratico predice una perdida de 3.0e-6 para el error final; la
+- Hessiano en la solucion, H = 2 J^T J / norma (`results/opt_hessian.json`;
+  corregido el 2026-12-03, antes se daba J^T J / norma): autovalores entre
+  5.7e-7 y 0.37 (condicion 6.4e5, no cambia). Error final de la ejecucion
+  principal en las direcciones de autovalor pequeno (umbral relativo a
+  lambda_max; el principal, 1e-3, fijado antes de ver el resultado):
+
+| Umbral | Autovalores por debajo (de 1024) | Fraccion del error final |
+|---|---|---|
+| 1e-2 lambda_max | 229 | 99.0 % |
+| 1e-3 lambda_max | 93 | 94.6 % |
+| 1e-4 lambda_max | 30 | 53.8 % |
+
+  Con el criterio anterior (absoluto, 1e-4 sobre J^T J / norma) eran 73
+  autovalores y el 91.5 % (97.7 % en la ejecucion de paso constante).
+- El modelo cuadratico, (1/2) e^T H e, predice una perdida de 3.0e-6 para el error final; la
   real es 2.4e-7 (12 veces menos): el error no es pequeno frente a la escala
   sqrt(eps) = 1e-4 del limitador, asi que la aproximacion cuadratica es solo
   orientativa.

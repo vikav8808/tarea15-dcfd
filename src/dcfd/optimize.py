@@ -268,17 +268,47 @@ def mode_sensitivity(problem, modes, amp=1e-3):
 
 
 
+# Umbral de "direccion poco visible", relativo al autovalor maximo del hessiano
+# (asi no depende de la normalizacion de la perdida ni de la malla). El
+# principal, 1e-3, se fijo antes de ver el resultado; se informa siempre de los
+# tres valores de LOW_EIG_REL_TABLE.
+LOW_EIG_REL = 1e-3
+LOW_EIG_REL_TABLE = (1e-2, 1e-3, 1e-4)
+
+
 def hessian_spectrum(problem):
-    """Autovalores y autovectores del hessiano de la perdida en la solucion
-    verdadera, H = J^T J / norma, con J = d U(T) / d q (jacobiano completo,
-    modo directo). Alli el residuo es 0, asi que H es exacto y cerca de la
-    solucion L(q) ~ (q - q_v)^T H (q - q_v): un autovalor pequeno es una
-    direccion de la densidad inicial que el estado final casi no distingue.
-    Solo para mallas pequenas (J tiene 4 n^2 x n^2 elementos)."""
+    """Autovalores y autovectores (eigh: de menor a mayor) del hessiano de la
+    perdida sin regularizar en la solucion verdadera q_v.
+
+    Con r(q) = U(T; q) - U_obj y L = r.r / norma:
+        grad L = 2 J^T r / norma
+        hess L = 2 J^T J / norma + (2 / norma) sum_i r_i hess(r_i)
+    con J = d U(T) / d q (jacobiano completo, modo directo). En q_v el residuo
+    es 0 y el segundo termino desaparece, asi que H = 2 J^T J / norma es el
+    hessiano exacto (no solo la aproximacion de Gauss-Newton). Cerca de q_v
+        L(q) ~ (1/2) (q - q_v)^T H (q - q_v):
+    un autovalor pequeno es una direccion de la densidad inicial que el estado
+    final casi no distingue. Lejos de q_v, r != 0 y 2 J^T J / norma ya no es
+    el hessiano. Solo para mallas pequenas (J tiene 4 n^2 x n^2 elementos)."""
     n = problem["n"]
     q_true = jnp.log(problem["rho_true"])
     J = np.asarray(jax.jit(jax.jacfwd(problem["final_state"]))(q_true)).reshape(4 * n * n, n * n)
-    return np.linalg.eigh(J.T @ J / problem["norm"])
+    return np.linalg.eigh(2.0 * (J.T @ J) / problem["norm"])
+
+
+def low_eigenvalue_table(w, V, dq, rels=LOW_EIG_REL_TABLE):
+    """Para cada umbral relativo: cuantos autovalores quedan por debajo de
+    rel * lambda_max y que fraccion de |dq|^2 esta en sus autovectores."""
+    c2 = (V.T @ np.asarray(dq).ravel()) ** 2
+    return [dict(rel=float(rel), n_below=int((w < rel * w[-1]).sum()),
+                 error_fraction=float(c2[w < rel * w[-1]].sum() / c2.sum()))
+            for rel in rels]
+
+
+def quadratic_model(w, V, dq):
+    """Prediccion del modelo cuadratico, (1/2) dq^T H dq, con H = V diag(w) V^T."""
+    c = V.T @ np.asarray(dq).ravel()
+    return 0.5 * float(np.sum(w * c * c))
 
 
 # ----------------------------------------------------------------------- coste
