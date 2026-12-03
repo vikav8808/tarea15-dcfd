@@ -12,10 +12,10 @@ pico del padre. La primera version lo usaba y la "memoria base" de las doce
 medidas era, identica al byte, la de run_all.py. VmHWM pertenece al espacio de
 memoria del propio proceso y no se hereda.
 
-Se dan tres valores, en MB:
+Se dan cuatro valores, en MB:
   base_mb      VmHWM tras importar JAX y construir el estado inicial, antes de
                compilar nada.
-  peak_mb      VmHWM al final: pico de TODO el proceso, compilacion incluida.
+  peak_mb      VmHWM al final: pico de todo el proceso, compilacion incluida.
   run_peak_mb  pico solo durante las llamadas ya compiladas. Tras la primera
                llamada (que compila) se reinicia VmHWM escribiendo "5" en
                /proc/self/clear_refs; None si el sistema no lo permite.

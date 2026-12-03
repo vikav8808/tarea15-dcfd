@@ -112,7 +112,7 @@ def test_b_setup():
 
 def test_b_gradient_matches_finite_differences():
     """Derivada direccional de L(q) (256 incognitas) frente a diferencias
-    finitas centradas, en un punto generico (no la partida uniforme), en TODOS
+    finitas centradas, en un punto generico (no la partida uniforme), en todos
     los h de H_INTERVAL (1e-5 ... 1e-7): < 1e-6 a lo largo del gradiente y
     < 1e-5 en una direccion aleatoria. La aleatoria solo ve el 0.6 % del
     gradiente (derivada 8.5e-3 frente a norma 1.32), asi que el redondeo de

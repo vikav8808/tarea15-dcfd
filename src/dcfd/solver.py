@@ -141,7 +141,7 @@ def simulate_checkpointed(U0, dt, nsteps, dx, dy, bc_x="periodic",
     """Igual que `simulate` (mismo resultado), pero con checkpointing.
 
     Problema: para derivar en modo inverso, lax.scan guarda los intermedios de
-    TODOS los pasos -> memoria O(nsteps).
+    todos los pasos -> memoria O(nsteps).
     Solucion: scan de dos niveles. El tramo interior va envuelto en
     jax.checkpoint, que NO guarda sus intermedios: solo se guarda el estado a
     la entrada de cada tramo y, en la pasada hacia atras, el tramo se vuelve a

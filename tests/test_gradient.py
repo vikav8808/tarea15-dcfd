@@ -53,7 +53,7 @@ def test_full_gradient_at_cube_root_eps_fails_in_a_few_components(scheme):
 @pytest.mark.parametrize("scheme", SCHEMES)
 def test_derivative_along_gradient_direction(scheme):
     """Derivada direccional en la direccion del propio gradiente (la de
-    maxima pendiente, que es la que usa el optimizador): < 1e-6 en TODOS los
+    maxima pendiente, que es la que usa el optimizador): < 1e-6 en todos los
     h de H_INTERVAL (1e-5 ... 1e-7)."""
     loss, U0 = build_problem("smooth", N, T_END, "vanalbada", scheme=scheme)
     g = np.asarray(jax.grad(loss)(U0))
@@ -68,7 +68,7 @@ def test_derivative_along_random_directions(seed, scheme):
     """Direcciones aleatorias: una direccion aleatoria solo ve ~1/32 del
     gradiente (1024 incognitas), asi que el mismo error absoluto pesa 32 veces
     mas, y el esquema es derivable solo a trozos (ramas de HLLC), de modo que
-    el error no baja de forma regular con h. Cota 1e-5 en TODOS los h de
+    el error no baja de forma regular con h. Cota 1e-5 en todos los h de
     H_INTERVAL (peor valor medido: 2.6e-7)."""
     loss, U0 = build_problem("smooth", N, T_END, "vanalbada", scheme=scheme)
     v = random_direction(U0.shape, seed)
@@ -102,7 +102,7 @@ def test_tvd_limiter_is_not_differentiable_at_rest(seed):
 def test_long_run_directional_derivative_with_checkpointing():
     """Caso largo reducido (16 x 16, t = 0.5, ~100 pasos) derivando con
     checkpointing: direccion del gradiente < 1e-6 y direccion aleatoria < 1e-5
-    en TODOS los h de H_INTERVAL. El caso completo (32 x 32, hasta 287 pasos)
+    en todos los h de H_INTERVAL. El caso completo (32 x 32, hasta 287 pasos)
     esta en results/gradcheck_long.json."""
     loss, U0 = build_problem("smooth", N, 0.5, "vanalbada", checkpoint=True)
     g = np.asarray(jax.grad(loss)(U0))
