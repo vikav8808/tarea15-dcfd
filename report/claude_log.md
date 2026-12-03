@@ -34,6 +34,8 @@
 | 2026-12-03 | Van Albada en reposo no cumple en h = 1e-6 (1.62e-6): hipotesis de la autora y prediccion de Claude antes de medir | Hipotesis: no es una rama sino truncamiento O(h^2) con constante grande por eps (derivadas terceras ~ 1 / eps). Prediccion: pendiente 2.0 +- 0.1 entre h = 1e-6 y 1e-5, aplanandose hacia 1e-4; error proporcional a 1 / eps (x100 al dividir eps por 100); error no concentrado | Confirmada casi entera. Pendientes con eps = 1e-8: 2.00, 2.00, 1.97 entre 3.16e-7 y 1e-5, y 1.77 entre 3.16e-5 y 1e-4. Error no concentrado (las 20 peores incognitas llevan el 27-46 %). Desviacion: al dividir eps por 100 el error se multiplica por 79-89, no por 100 (no se ha medido por que) | `results/gradcheck_eps.json` (eps = 1e-6, 1e-8, 1e-10; h de 1e-4 a 1e-7) | Ninguno: eps no se cambia. Consecuencia para el informe: eps es un compromiso (cuanto menor, mas se parece a un limitador con pico y mayor es el error de las diferencias finitas a h dado) |
 | 2026-12-03 | Prueba de mutacion de HLLC: prediccion antes de medir | Prediccion de Claude: "las cuatro mutaciones hacen fallar Sod; al menos una (min -> max en SL) no hace fallar ningun otro test" | Las dos partes fallan. Quitar el termino p/q de la energia del estado estrella NO hace fallar Sod: con el mismo error en JAX y en NumPy solo fallaba un test, y de rebote (`test_split_xy_asymmetry_is_truncation_error`). Y min -> max si hace fallar otro test (`test_hllc_mirror_symmetry`). Hueco real de la bateria: un error en el flujo de energia pasaba Sod, la convergencia y la conservacion | `tools/mutate_hllc.py` (4 mutaciones x 2 alcances, 27 tests de fisica) | Tests directos del flujo contra valores externos al codigo: contacto aislado (valor analitico exacto) y un caso calculado a mano en el docstring. El caso a mano detecta las cuatro mutaciones en los dos alcances |
 | 2026-12-03 | Problema 123 de Toro con van Albada: prediccion antes de medir | Prediccion de Claude: "van Albada da presion negativa o NaN, porque no es TVD y el problema roza el vacio" | Falsa: ni densidad ni presion no positivas ni NaN en ningun paso, con los tres limitadores, 100, 200 y 400 celdas, CFL 0.1, 0.2 y 0.4, split y unsplit (18 ejecuciones). Minimos con 400 celdas: densidad 1.86e-2 (van Albada), 2.03e-2 (van Leer), 1.82e-2 (minmod); presion 3.6e-3, 3.3e-3, 3.9e-3. Exacto: rho* = 2.19e-2, p* = 1.89e-3 | `results/toro123.json` | Ninguno. El esquema sigue sin garantia de positividad (no hay ningun limitador de positividad en el codigo): lo medido es que este caso no la rompe, no que no pueda romperse |
+| 2026-12-03 | Paso 3 (revisado): tamano del tramo del checkpointing, detectado por la autora | `split_steps` usaba tramos de sqrt(nsteps) pasos | El optimo sqrt(nsteps) supone que guardar un estado cuesta lo mismo que guardar los intermedios de un paso. Medido: un estado son 0.125 MB y los intermedios de un paso 19.6 MB (585 arrays, 157 estados, contados con `jax.vjp`). El optimo es sqrt(nsteps / 157): con 2048 pasos se guardaba 5.3 veces mas memoria de la necesaria (893 MB frente a 167 MB) | Cuenta de la autora; confirmada con `results/cost_segment.json` (14 medidas, un proceso cada una) | Tramo por defecto sqrt(nsteps / 157) (`STEP_STORAGE_IN_STATES`); `n_inner` configurable; el gradiente es identico con todos los tramos (test parametrizado). El criterio de `test_split_steps_adds_up` cambia: del antiguo "n_outer + n_inner <= 2 sqrt(nsteps) + 2" (que codificaba el supuesto erroneo) a "a menos de un 10 % del minimo del modelo de memoria" |
+| 2026-12-03 | Prediccion antes de medir el tramo optimo | Prediccion de Claude: memoria anadida de 100 a 250 MB con 2048 pasos; tiempo entre un 5 % y un 30 % MAYOR por las entradas y salidas de `jax.checkpoint` | Memoria: cumplida (167 MB; la estimacion de la autora era 145 MB). Tiempo: falsa. No empeora en ninguna de las 14 medidas: 17.50 s frente a 17.59 s (2048 pasos), 8.70 s frente a 9.96 s (1024) y 1.40 s frente a 2.30 s (256, tramo de 1 paso) | `results/cost_segment.json`; las tres repeticiones de cada medida no se solapan en 256 y 1024 pasos | Ninguno. No se ha medido por que el tramo de 1 paso es un 39 % mas rapido con 256 pasos |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -229,6 +231,40 @@ residente durante una llamada ya compilada.
   (10.5-10.8 y 5-10 %, sin solape) la dispersion era menor.
 - Con bateria: tiempos del gradiente hasta un 60 % mayores y dispersos; la
   simulacion directa apenas cambiaba.
+
+### Tramo del checkpointing (`results/cost_segment.json`, n=64, 2026-12-03, enchufado)
+Gradiente con checkpointing; memoria anadida por una llamada ya compilada y
+tiempo (mediana de 3). "Modelo" = 0.125 MB x tramos + 19.6 MB x pasos por tramo.
+
+| Pasos | Pasos por tramo | Tramos | Anadida (MB) | Modelo (MB) | Tiempo (s) |
+|---|---|---|---|---|---|
+| 256 | 1 (optimo) | 256 | 53 | 52 | 1.40 |
+| 256 | 2 | 128 | 79 | 55 | 2.23 |
+| 256 | 4 | 64 | 97 | 86 | 2.11 |
+| 256 | 8 | 32 | 173 | 161 | 2.26 |
+| 256 | 16 (anterior) | 16 | 329 | 316 | 2.30 |
+| 1024 | 2 | 512 | 113 | 103 | 8.88 |
+| 1024 | 3 (optimo) | 341 + 1 | 116 | 101 | 8.70 |
+| 1024 | 8 | 128 | 185 | 173 | 8.93 |
+| 1024 | 16 | 64 | 330 | 322 | 8.86 |
+| 1024 | 32 (anterior) | 32 | 638 | 631 | 9.96 |
+| 2048 | 2 | 1024 | 181 | 167 | 18.00 |
+| 2048 | 4 (optimo) | 512 | 167 | 142 | 17.50 |
+| 2048 | 8 | 256 | 200 | 189 | 17.48 |
+| 2048 | 16 | 128 | 335 | 330 | 17.67 |
+| 2048 | 45 (anterior) | 45 + 23 | 893 | 888 | 17.59 |
+
+- El modelo se cumple con un resto fijo de 2 a 24 MB (mediana 12 MB), que es
+  el minimo de memoria que la formula no cuenta.
+- Con el tramo optimo la memoria anadida baja 6.2, 5.5 y 5.3 veces (256, 1024
+  y 2048 pasos) y el pico total del proceso con 2048 pasos pasa de 1668 a 724 MB.
+- El tiempo no empeora en ninguna medida.
+- Un paso guarda 585 arrays = 157 estados (19.6 MB): 372 son campos por cara
+  de 65 x 64 (62 por cada una de las 6 evaluaciones de `rhs_x` del paso). El
+  21 % son duplicados exactos (124 estados sin ellos). Las salidas de las 1058
+  operaciones del paso directo suman 534 estados: el modo inverso guarda el 29 %.
+- `results/cost.json` y las cifras de checkpointing de mas arriba son del
+  tramo anterior; se regeneran en la ejecucion completa.
 
 ### Paso 4, problema A (`results/opt_params.json`, `results/opt_multistart.json`)
 Malla 32 x 32, T = 0.2 (62 pasos, CFL final 0.28), split, Adam lr = 0.02, 400 iteraciones.

@@ -74,7 +74,7 @@ def _on_ac_power():
     return None
 
 
-def measure(mode, n, nsteps, repeats=3):
+def measure(mode, n, nsteps, repeats=3, n_inner=None):
     import jax
 
     import dcfd  # noqa: F401
@@ -85,7 +85,8 @@ def measure(mode, n, nsteps, repeats=3):
     U0, d = cases.smooth_state(n)
     dt = 0.3 / float(cfl_number(U0, 1.0, d, d))
     base_mb = _peak_mb()  # memoria antes de compilar nada (import de JAX)
-    loss = make_loss(U0, dt, nsteps, d, d, checkpoint=(mode == "grad_ckpt"), **KW)
+    loss = make_loss(U0, dt, nsteps, d, d, checkpoint=(mode == "grad_ckpt"),
+                     n_inner=n_inner, **KW)
     f = loss if mode == "forward" else jax.jit(jax.grad(loss))
 
     t0 = time.perf_counter()
@@ -100,12 +101,24 @@ def measure(mode, n, nsteps, repeats=3):
         jax.block_until_ready(f(U0))
         runs.append(time.perf_counter() - t0)
     t_run = sorted(runs)[len(runs) // 2]
-    return dict(mode=mode, n=n, nsteps=nsteps, t_run=t_run,
+    return dict(mode=mode, n=n, nsteps=nsteps, n_inner=n_inner, t_run=t_run,
                 t_compile=max(t_first - t_run, 0.0), runs=runs,
                 base_mb=base_mb, peak_mb=max(first_peak_mb, _peak_mb()),
                 run_peak_mb=_peak_mb() if could_reset else None,
                 rss_before_runs_mb=rss_before_runs_mb,
                 on_ac_power=_on_ac_power())
+
+
+def run_one(mode, n, nsteps, n_inner=None):
+    """Una medida en un proceso nuevo (el pico de memoria es por proceso)."""
+    src = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ)
+    env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
+    args = [sys.executable, "-m", "dcfd.cost", mode, str(n), str(nsteps)]
+    if n_inner is not None:
+        args.append(str(n_inner))
+    r = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
+    return json.loads(r.stdout.strip().splitlines()[-1])
 
 
 def run_matrix(n=64, steps=(32, 64, 128, 256), modes=MODES):
@@ -127,4 +140,5 @@ def run_matrix(n=64, steps=(32, 64, 128, 256), modes=MODES):
 
 
 if __name__ == "__main__":
-    print(json.dumps(measure(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))))
+    print(json.dumps(measure(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]),
+                             n_inner=int(sys.argv[4]) if len(sys.argv) > 4 else None)))

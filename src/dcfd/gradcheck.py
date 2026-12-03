@@ -39,13 +39,15 @@ H_TABLE = tuple(sorted(set(H_INTERVAL) | {H_CUBE, H_SQRT, float(10.0 ** -7.5), 1
                                            float(10.0 ** -8.5)}, reverse=True))
 
 
-def make_loss(target, dt, nsteps, dx, dy, checkpoint=False, **solver_kw):
+def make_loss(target, dt, nsteps, dx, dy, checkpoint=False, n_inner=None, **solver_kw):
     """Devuelve L(U0), compilada con jit. Con checkpoint=True el bucle
-    temporal usa simulate_checkpointed (mismo valor, menos memoria al derivar)."""
-    sim = simulate_checkpointed if checkpoint else simulate
-
+    temporal usa simulate_checkpointed (mismo valor, menos memoria al derivar);
+    n_inner fija el tamano del tramo (por defecto ~ sqrt(nsteps))."""
     def loss(U0):
-        U = sim(U0, dt, nsteps, dx, dy, **solver_kw)
+        if checkpoint:
+            U = simulate_checkpointed(U0, dt, nsteps, dx, dy, n_inner=n_inner, **solver_kw)
+        else:
+            U = simulate(U0, dt, nsteps, dx, dy, **solver_kw)
         return jnp.sum((U - target) ** 2) * dx * dy
 
     return jax.jit(loss)

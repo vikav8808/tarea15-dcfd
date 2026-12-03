@@ -1,0 +1,317 @@
+[
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 256,
+  "n_inner": 1,
+  "t_run": 1.404499336000299,
+  "t_compile": 3.622694767000212,
+  "runs": [
+   1.404499336000299,
+   1.4028262830015592,
+   1.4246244820005813
+  ],
+  "base_mb": 274.3359375,
+  "peak_mb": 528.7265625,
+  "run_peak_mb": 528.7265625,
+  "rss_before_runs_mb": 475.4140625,
+  "on_ac_power": true,
+  "n_outer": 256,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 256,
+  "n_inner": 2,
+  "t_run": 2.234692168000038,
+  "t_compile": 12.527699238000423,
+  "runs": [
+   2.2864009800014173,
+   2.2324173619999783,
+   2.234692168000038
+  ],
+  "base_mb": 274.5859375,
+  "peak_mb": 636.609375,
+  "run_peak_mb": 636.609375,
+  "rss_before_runs_mb": 557.2578125,
+  "on_ac_power": true,
+  "n_outer": 128,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 256,
+  "n_inner": 4,
+  "t_run": 2.113604262998706,
+  "t_compile": 12.44153999700211,
+  "runs": [
+   2.0963025639994157,
+   2.149213435001002,
+   2.113604262998706
+  ],
+  "base_mb": 274.83984375,
+  "peak_mb": 636.36328125,
+  "run_peak_mb": 636.36328125,
+  "rss_before_runs_mb": 539.6484375,
+  "on_ac_power": true,
+  "n_outer": 64,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 256,
+  "n_inner": 8,
+  "t_run": 2.257267757999216,
+  "t_compile": 12.145966517000488,
+  "runs": [
+   2.1580640760003007,
+   2.257267757999216,
+   2.4311189820000436
+  ],
+  "base_mb": 274.859375,
+  "peak_mb": 715.82421875,
+  "run_peak_mb": 715.82421875,
+  "rss_before_runs_mb": 542.75,
+  "on_ac_power": true,
+  "n_outer": 32,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 256,
+  "n_inner": 16,
+  "t_run": 2.3048893260001933,
+  "t_compile": 12.569760803000463,
+  "runs": [
+   2.3048893260001933,
+   2.250851873001011,
+   2.356389141999898
+  ],
+  "base_mb": 275.11328125,
+  "peak_mb": 880.37109375,
+  "run_peak_mb": 880.37109375,
+  "rss_before_runs_mb": 551.484375,
+  "on_ac_power": true,
+  "n_outer": 16,
+  "rest": 0,
+  "default_segment": true
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 1024,
+  "n_inner": 2,
+  "t_run": 8.878783137999562,
+  "t_compile": 12.07301402000121,
+  "runs": [
+   8.878783137999562,
+   9.007057003000227,
+   8.303095195999049
+  ],
+  "base_mb": 274.21875,
+  "peak_mb": 688.75390625,
+  "run_peak_mb": 688.75390625,
+  "rss_before_runs_mb": 575.375,
+  "on_ac_power": true,
+  "n_outer": 512,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 1024,
+  "n_inner": 3,
+  "t_run": 8.703208517999883,
+  "t_compile": 13.833707903999311,
+  "runs": [
+   8.58899170999939,
+   8.703208517999883,
+   8.707042790001651
+  ],
+  "base_mb": 273.16796875,
+  "peak_mb": 747.1171875,
+  "run_peak_mb": 747.1171875,
+  "rss_before_runs_mb": 631.37109375,
+  "on_ac_power": true,
+  "n_outer": 341,
+  "rest": 1,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 1024,
+  "n_inner": 8,
+  "t_run": 8.927048735999051,
+  "t_compile": 12.395790088001377,
+  "runs": [
+   8.631273940998653,
+   8.927048735999051,
+   9.109818476999862
+  ],
+  "base_mb": 274.39453125,
+  "peak_mb": 749.09375,
+  "run_peak_mb": 749.09375,
+  "rss_before_runs_mb": 564.421875,
+  "on_ac_power": true,
+  "n_outer": 128,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 1024,
+  "n_inner": 16,
+  "t_run": 8.862872154999422,
+  "t_compile": 13.759253429001546,
+  "runs": [
+   8.862872154999422,
+   8.825310382999305,
+   9.077777684999091
+  ],
+  "base_mb": 274.03125,
+  "peak_mb": 915.4921875,
+  "run_peak_mb": 915.4921875,
+  "rss_before_runs_mb": 585.56640625,
+  "on_ac_power": true,
+  "n_outer": 64,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 1024,
+  "n_inner": 32,
+  "t_run": 9.957882566999615,
+  "t_compile": 11.493706650000604,
+  "runs": [
+   9.670918128000267,
+   9.957882566999615,
+   10.958112803000404
+  ],
+  "base_mb": 274.609375,
+  "peak_mb": 1217.69921875,
+  "run_peak_mb": 1217.69921875,
+  "rss_before_runs_mb": 579.81640625,
+  "on_ac_power": true,
+  "n_outer": 32,
+  "rest": 0,
+  "default_segment": true
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 2048,
+  "n_inner": 2,
+  "t_run": 18.000406389999625,
+  "t_compile": 13.94592734500111,
+  "runs": [
+   18.46357333600099,
+   18.000406389999625,
+   17.796119118000206
+  ],
+  "base_mb": 273.6640625,
+  "peak_mb": 757.375,
+  "run_peak_mb": 757.375,
+  "rss_before_runs_mb": 576.5078125,
+  "on_ac_power": true,
+  "n_outer": 1024,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 2048,
+  "n_inner": 4,
+  "t_run": 17.496332975999394,
+  "t_compile": 12.644889769000656,
+  "runs": [
+   17.496332975999394,
+   16.88140028699854,
+   18.854414642000847
+  ],
+  "base_mb": 272.796875,
+  "peak_mb": 724.5,
+  "run_peak_mb": 724.5,
+  "rss_before_runs_mb": 557.7890625,
+  "on_ac_power": true,
+  "n_outer": 512,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 2048,
+  "n_inner": 8,
+  "t_run": 17.484140234000733,
+  "t_compile": 15.587502103000588,
+  "runs": [
+   17.332248380998863,
+   17.569705408999653,
+   17.484140234000733
+  ],
+  "base_mb": 273.96875,
+  "peak_mb": 780.66796875,
+  "run_peak_mb": 780.66796875,
+  "rss_before_runs_mb": 580.265625,
+  "on_ac_power": true,
+  "n_outer": 256,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 2048,
+  "n_inner": 16,
+  "t_run": 17.667598535999787,
+  "t_compile": 10.886259345001235,
+  "runs": [
+   17.087397340999814,
+   18.04739714199968,
+   17.667598535999787
+  ],
+  "base_mb": 273.6796875,
+  "peak_mb": 924.15234375,
+  "run_peak_mb": 923.62890625,
+  "rss_before_runs_mb": 588.34765625,
+  "on_ac_power": true,
+  "n_outer": 128,
+  "rest": 0,
+  "default_segment": false
+ },
+ {
+  "mode": "grad_ckpt",
+  "n": 64,
+  "nsteps": 2048,
+  "n_inner": 45,
+  "t_run": 17.592157773999133,
+  "t_compile": 17.710742517001563,
+  "runs": [
+   17.892657424999925,
+   17.592157773999133,
+   17.57810364800025
+  ],
+  "base_mb": 274.7109375,
+  "peak_mb": 1668.40625,
+  "run_peak_mb": 1668.40625,
+  "rss_before_runs_mb": 775.15234375,
+  "on_ac_power": true,
+  "n_outer": 45,
+  "rest": 23,
+  "default_segment": true
+ }
+]

@@ -105,17 +105,34 @@ simulate_jit = jax.jit(
 )
 
 
-def split_steps(nsteps):
-    """Reparte nsteps en n_outer tramos de n_inner pasos (ambos ~ sqrt(nsteps))
-    mas un resto: nsteps = n_outer * n_inner + rest."""
-    n_inner = max(1, int(round(nsteps**0.5)))
+# Memoria que guarda el modo inverso por cada paso de tiempo, medida en
+# "estados" (un estado = 4 nx ny numeros): 585 arrays, 157 estados en el
+# esquema split con van Albada (contado con jax.vjp de un paso, 64 x 64; la
+# medida de memoria da lo mismo, ~20 MB por paso frente a 0.125 MB por estado).
+STEP_STORAGE_IN_STATES = 157.0
+
+
+def split_steps(nsteps, n_inner=None):
+    """Reparte nsteps en n_outer tramos de n_inner pasos mas un resto:
+    nsteps = n_outer * n_inner + rest.
+
+    Memoria del gradiente con checkpointing ~ n_outer estados (uno por tramo)
+    + los intermedios de UN tramo, n_inner * R estados, con
+    R = STEP_STORAGE_IN_STATES. El minimo de nsteps / n_inner + R * n_inner
+    esta en n_inner = sqrt(nsteps / R), que es el valor por defecto. (La
+    primera version usaba sqrt(nsteps), que supone R = 1: guardaba 5 veces mas
+    memoria de la necesaria con 2048 pasos.) Se puede fijar otro n_inner; se
+    recorta a [1, nsteps]."""
+    if n_inner is None:
+        n_inner = int(round((nsteps / STEP_STORAGE_IN_STATES) ** 0.5))
+    n_inner = max(1, min(int(n_inner), nsteps))
     n_outer = nsteps // n_inner
     return n_outer, n_inner, nsteps - n_outer * n_inner
 
 
 def simulate_checkpointed(U0, dt, nsteps, dx, dy, bc_x="periodic",
                           bc_y="periodic", gamma=GAMMA, limiter="vanleer",
-                          scheme="split"):
+                          scheme="split", n_inner=None):
     """Igual que `simulate` (mismo resultado), pero con checkpointing.
 
     Problema: para derivar en modo inverso, lax.scan guarda los intermedios de
@@ -123,14 +140,15 @@ def simulate_checkpointed(U0, dt, nsteps, dx, dy, bc_x="periodic",
     Solucion: scan de dos niveles. El tramo interior va envuelto en
     jax.checkpoint, que NO guarda sus intermedios: solo se guarda el estado a
     la entrada de cada tramo y, en la pasada hacia atras, el tramo se vuelve a
-    simular para reconstruirlos. Memoria O(n_outer + n_inner) ~ O(sqrt(nsteps))
-    El coste en tiempo de volver a simular NO se aprecia en la medida
-    (results/cost.json, n=64): el gradiente con checkpointing tarda entre un
-    5 % y un 10 % MENOS que sin el, porque evita escribir y leer los
-    intermedios de todos los pasos.
+    simular para reconstruirlos. Memoria ~ n_outer estados + los intermedios
+    de un tramo; con el tramo por defecto (ver split_steps) crece como
+    sqrt(nsteps). `n_inner` fija otro tamano de tramo.
+    Medido (results/cost_segment.json, 64 x 64): la memoria anadida sigue
+    0.125 MB * n_outer + 19.6 MB * n_inner con un resto de 2 a 24 MB, y el
+    tiempo no empeora al acortar el tramo.
     """
     step = STEPS[scheme]
-    n_outer, n_inner, rest = split_steps(nsteps)
+    n_outer, n_inner, rest = split_steps(nsteps, n_inner)
 
     def body(U, _):
         return step(U, dt, dx, dy, bc_x, bc_y, gamma, limiter), None

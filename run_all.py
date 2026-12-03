@@ -382,6 +382,28 @@ def compute_cost():
     _dump("cost.json", data)
 
 
+# tamano del tramo del checkpointing: None = el actual (~ sqrt(nsteps))
+COST_SEGMENTS = {256: (1, 2, 4, 8, None), 1024: (2, 3, 8, 16, None), 2048: (2, 4, 8, 16, None)}
+
+
+def compute_cost_segment():
+    """Memoria y tiempo del gradiente con checkpointing en funcion del tamano
+    del tramo interior (malla 64^2). Un proceso por medida. Tarda ~15 min."""
+    from dcfd.cost import run_one
+    from dcfd.solver import split_steps
+
+    data = []
+    for nsteps, segments in COST_SEGMENTS.items():
+        for n_inner in segments:
+            r = run_one("grad_ckpt", COST_N, nsteps, n_inner)
+            n_outer, n_in, rest = split_steps(nsteps, n_inner)
+            r.update(n_inner=n_in, n_outer=n_outer, rest=rest, default_segment=n_inner is None)
+            data.append(r)
+            print(f"   {nsteps} pasos, tramo {n_in}: {r['t_run']:.2f} s, "
+                  f"anadida {r['run_peak_mb'] - r['rss_before_runs_mb']:.0f} MB", flush=True)
+    _dump("cost_segment.json", data)
+
+
 def plot_cost():
     from dcfd.cost import MODES
 
@@ -729,6 +751,7 @@ PARTS = {
     "gradcheck_eps": (compute_gradcheck_eps, plot_gradcheck_eps),
     "gradcheck_long": (compute_gradcheck_long, plot_gradcheck_long),
     "cost": (compute_cost, plot_cost),
+    "cost_segment": (compute_cost_segment, _no_plot),
     "opt_params": (compute_opt_params, plot_opt_params),
     "opt_field": (compute_opt_field, plot_opt_field),
     "opt_hessian": (compute_opt_hessian, plot_opt_hessian),
