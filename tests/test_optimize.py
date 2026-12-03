@@ -112,18 +112,29 @@ def test_b_setup():
 
 def test_b_gradient_matches_finite_differences():
     """Derivada direccional de L(q) (256 incognitas) frente a diferencias
-    finitas centradas, en un punto generico (no la partida uniforme)."""
+    finitas centradas, en un punto generico (no la partida uniforme), en TODOS
+    los h de H_INTERVAL (1e-5 ... 1e-7): < 1e-6 a lo largo del gradiente y
+    < 1e-5 en una direccion aleatoria. La aleatoria solo ve el 0.6 % del
+    gradiente (derivada 8.5e-3 frente a norma 1.32), asi que el redondeo de
+    las diferencias finitas pesa ~150 veces mas: en h = 1e-7 da 1.0e-6."""
     import jax
+    from dcfd.gradcheck import H_INTERVAL
 
     P = opt.make_problem_b(n=N)
     rng = np.random.default_rng(0)
     q = jnp.asarray(0.05 * rng.standard_normal((N, N)))
     v = jnp.asarray(rng.standard_normal((N, N)) / N)
     f = jax.jit(P["loss"])
-    ad = float(jnp.vdot(jax.grad(P["loss"])(q), v))
-    errs = [abs(float(f(q + h * v) - f(q - h * v)) / (2 * h) - ad) / abs(ad)
-            for h in (1e-4, 1e-5, 1e-6)]
-    assert min(errs) < 1e-6, errs
+    g = jax.grad(P["loss"])(q)
+
+    def errors(w):
+        ad = float(jnp.vdot(g, w))
+        return [abs(float(f(q + h * w) - f(q - h * w)) / (2 * h) - ad) / abs(ad)
+                for h in H_INTERVAL]
+
+    along, rand = errors(g / jnp.linalg.norm(g)), errors(v)
+    assert max(along) < 1e-6, along
+    assert max(rand) < 1e-5, rand
 
 
 def test_b_loss_and_density_error_decrease():
