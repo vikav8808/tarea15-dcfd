@@ -98,7 +98,10 @@ def test_second_order_self_convergence_nonlinear():
     OJO: esto prueba que el esquema converge con orden 2 hacia SU limite, no
     que ese limite sea la solucion correcta de las ecuaciones de Euler (un
     error consistente, p. ej. en el flujo, no se veria). Lo segundo lo cubren
-    Sod frente al Riemann exacto y la onda de densidad."""
+    los tests de HLLC contra valores exactos (test_euler.py: contacto aislado
+    y caso calculado a mano), Sod frente al Riemann exacto y la onda de
+    densidad. Sod solo no basta: la prueba de mutacion (tools/mutate_hllc.py)
+    muestra que no detecta un error en el flujo de energia."""
     def run(n):
         U0, d = cases.smooth_state(n)
         dt, nsteps = time_grid(U0, 0.1, d, d, cfl=0.3)
