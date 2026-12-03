@@ -18,11 +18,16 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - `src/dcfd/exact_riemann.py`  Riemann exacto (NumPy, solo referencia)
 - `src/dcfd/cases.py`   condiciones iniciales y casos de validacion
 - `src/dcfd/gradcheck.py`  funcional de coste, jax.grad y verificacion con diferencias finitas
+  (tabla por h, `H_REQUIREMENT`, `H_INTERVAL`)
+- `src/dcfd/branches.py`  cambios de rama de HLLC (min/max de Davis, `where`): distancia
+  de cada incognita al cambio de rama mas cercano, con `jax.jvp`
 - `src/dcfd/cost.py`  medida de memoria (VmHWM) y tiempo del gradiente (un proceso por medida)
 - `src/dcfd/optimize.py`  paso 4: Adam (Optax) dentro de `lax.scan`, apto para `vmap`;
   problema A (4 parametros del pulso periodico, `theta` escalado, anchura en log);
-  problema B (densidad inicial completa, `rho0 = exp(q)`), espectro del hessiano
-  y coste del gradiente
+  problema B (densidad inicial completa, `rho0 = exp(q)`) con Adam y con L-BFGS
+  (`solve_b_lbfgs`), espectro del hessiano (`H = 2 J^T J / N`), modelo cuadratico,
+  CFL a lo largo de la optimizacion y coste del gradiente
+- `tools/mutate_hllc.py`  pruebas de mutacion del flujo HLLC sobre una copia temporal
 - `tests/`  pytest · `run_all.py` regenera todas las figuras en `results/`
 - `report/`  informe LaTeX y `claude_log.md`
 - `notebooks/tarea15.ipynb`  notebook de entrega: importa `src/dcfd` (no copia codigo);
@@ -41,6 +46,18 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   verificar gradientes se usa `limiter="vanalbada"` (suave, eps = 1e-8).
 - La verificacion se hace en `cases.smooth_state`, no en el pulso en reposo.
 
+## Verificacion del gradiente: que h
+- No se elige "el mejor h". El requisito (error relativo del gradiente completo
+  < 1e-6) se comprueba en los tres h de `gradcheck.H_REQUIREMENT` = (1e-6, 3.16e-7, 1e-7).
+  Estos h se fijaron despues de ver la tabla; el primer criterio (eps_maquina^(1/3))
+  NO cumple: 2.0e-6 con split.
+- Nunca escribir "requisito cumplido" a secas: siempre para que h.
+- Por que: por encima de ~1e-6 el error lo dan unas pocas incognitas que cruzan un
+  cambio de rama de las velocidades de Davis (meseta, no h^2); por debajo de ~1e-7, redondeo.
+- Derivadas direccionales: se comprueban en todo `H_INTERVAL` (1e-5 ... 1e-7).
+- En el gas en reposo van Albada converge, pero con error de truncamiento ~ 1/eps:
+  a h = 1e-6 no cumple (1.6e-6); a 3.16e-7 si.
+
 ## Optimizacion (paso 4)
 - Siempre `scheme="split"` y `limiter="vanalbada"`. `dt` y `nsteps` se fijan una
   vez con el estado objetivo, nunca con las incognitas.
@@ -50,7 +67,14 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - Perdida normalizada a 1 en la partida; incognitas de orden 1; antes de
   optimizar, `optimize.gradient_table` (< 1e-6 frente a diferencias finitas).
 - Problema B: perdida pequena NO implica densidad inicial bien recuperada (el
-  hessiano tiene numero de condicion 6e5). Informar siempre de las dos cosas.
+  hessiano tiene numero de condicion 6.4e5). Informar siempre de las dos cosas.
+- Problema B: el campo SI es recuperable. L-BFGS sin regularizar llega a error L2
+  3.1e-5 en 1000 iteraciones (1027 evaluaciones) y 3.5e-7 en 3000; Adam se queda en
+  2.3e-3. La regularizacion acelera; no es un requisito.
+- El hessiano es local (en la solucion, 32 x 32). No afirmar nada sobre como cambia
+  el condicionamiento con la malla: no se ha medido.
+- Umbral de autovalores pequenos: relativo, 1e-3 * lambda_max, y dar siempre la
+  tabla de 1e-2, 1e-3 y 1e-4.
 - Problema B: Adam con paso coseno (`optax.cosine_decay_schedule`, por defecto en
   `solve_b`). Con paso constante la perdida da saltos cerca del minimo; con
   coseno no, pero sin regularizar acaba algo peor en las mismas iteraciones.
@@ -61,11 +85,27 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   NUNCA `ru_maxrss`: en Linux se hereda del proceso padre (la "base de 1,2 GB" de la
   primera version de `cost.json` era la memoria de `run_all.py`, no la del proceso medido).
 - Valores reales (64 x 64): ~275 MB antes de compilar (importar JAX y preparar el estado);
-  gradiente ~20 MB por paso (lineal);
-  con checkpointing la memoria anadida crece como la raiz del numero de pasos.
+  gradiente ~20 MB por paso (lineal).
+- Checkpointing: tramo interior `n_inner = round(sqrt(nsteps / 157))` (`solver.split_steps`).
+  157 = `STEP_STORAGE_IN_STATES`: los intermedios de un paso ocupan lo que 157 estados
+  (split + van Albada; con unsplit serian 104 y el valor por defecto no se adapta).
+  Memoria anadida ~ 0.125 MB * n_outer + 19.6 MB * n_inner; a 2048 pasos baja de
+  893 MB (tramo sqrt(n) = 45) a 167 MB (tramo 4). Sin penalizacion de tiempo medida.
 - Tiempos: medir con el portatil enchufado y sin otros procesos; con bateria salen hasta
   un 60 % mas lentos. `cost.json` guarda `on_ac_power` en cada medida.
 - `python run_all.py <parte>` recalcula una parte; `--solo-figuras` redibuja desde `results/`.
+  Partes: `sod`, `convergence`, `pulse`, `gradcheck`, `gradcheck_limiters`, `gradcheck_eps`,
+  `gradcheck_long`, `cost`, `cost_segment`, `opt_params`, `opt_field`, `opt_hessian`
+  (necesita `opt_field.json`), `opt_lbfgs`, `toro123`, `cfl_history`.
+
+## Limitaciones conocidas (cada una con su medida en `results/`)
+- HLLC con velocidades de Davis: derivable solo a trozos (`gradcheck.json`).
+- van Albada no es TVD: en Sod, error L1 un 16-23 % mayor que van Leer.
+- eps de van Albada absoluto (`gradcheck_eps.json`).
+- Sin garantia de positividad; el problema 123 de Toro no la rompe (`toro123.json`).
+- dt fijo: CFL maximo durante la optimizacion 0.306 (`cfl_history.json`).
+- Perdida sin ponderar: la domina la densidad (84 % en la partida de B).
+- No linealidad de la perdida de B a amplitud ~1e-4: causa no medida (no es eps).
 
 ## Soluciones de referencia
 - Sod: Riemann exacto, p* = 0.30313, u* = 0.92745 (Toro, tabla 4.2).
@@ -90,4 +130,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - [x] Paso 3: checkpointing (`simulate_checkpointed`), memoria y tiempo (`src/dcfd/cost.py`)
 - [x] Paso 4: optimizacion con Optax: pocos parametros (pulso) y campo inicial completo (`src/dcfd/optimize.py`)
 - [x] Paso 5: figuras finales en `run_all.py`, notebook (`notebooks/tarea15.ipynb`)
+- [x] Revision de la base (rama `giro-fusion`): hessiano 2 J^T J / N, criterio de h, ramas
+  de HLLC, tests de valor exacto y mutacion, tramo del checkpointing, L-BFGS, textos
+- [ ] Ejecucion completa: `pytest`, `run_all.py` entero, notebook con QUICK True y False,
+  clon limpio, notebook de entrega autocontenido (`tools/build_notebook.py`)
 - [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min
