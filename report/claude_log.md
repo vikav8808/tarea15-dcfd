@@ -36,6 +36,7 @@
 | 2026-12-03 | Problema 123 de Toro con van Albada: prediccion antes de medir | Prediccion de Claude: "van Albada da presion negativa o NaN, porque no es TVD y el problema roza el vacio" | Falsa: ni densidad ni presion no positivas ni NaN en ningun paso, con los tres limitadores, 100, 200 y 400 celdas, CFL 0.1, 0.2 y 0.4, split y unsplit (18 ejecuciones). Minimos con 400 celdas: densidad 1.86e-2 (van Albada), 2.03e-2 (van Leer), 1.82e-2 (minmod); presion 3.6e-3, 3.3e-3, 3.9e-3. Exacto: rho* = 2.19e-2, p* = 1.89e-3 | `results/toro123.json` | Ninguno. El esquema sigue sin garantia de positividad (no hay ningun limitador de positividad en el codigo): lo medido es que este caso no la rompe, no que no pueda romperse |
 | 2026-12-03 | Paso 3 (revisado): tamano del tramo del checkpointing, detectado por la autora | `split_steps` usaba tramos de sqrt(nsteps) pasos | El optimo sqrt(nsteps) supone que guardar un estado cuesta lo mismo que guardar los intermedios de un paso. Medido: un estado son 0.125 MB y los intermedios de un paso 19.6 MB (585 arrays, 157 estados, contados con `jax.vjp`). El optimo es sqrt(nsteps / 157): con 2048 pasos se guardaba 5.3 veces mas memoria de la necesaria (893 MB frente a 167 MB) | Cuenta de la autora; confirmada con `results/cost_segment.json` (14 medidas, un proceso cada una) | Tramo por defecto sqrt(nsteps / 157) (`STEP_STORAGE_IN_STATES`); `n_inner` configurable; el gradiente es identico con todos los tramos (test parametrizado). El criterio de `test_split_steps_adds_up` cambia: del antiguo "n_outer + n_inner <= 2 sqrt(nsteps) + 2" (que codificaba el supuesto erroneo) a "a menos de un 10 % del minimo del modelo de memoria" |
 | 2026-12-03 | Prediccion antes de medir el tramo optimo | Prediccion de Claude: memoria anadida de 100 a 250 MB con 2048 pasos; tiempo entre un 5 % y un 30 % MAYOR por las entradas y salidas de `jax.checkpoint` | Memoria: cumplida (167 MB; la estimacion de la autora era 145 MB). Tiempo: falsa. No empeora en ninguna de las 14 medidas: 17.50 s frente a 17.59 s (2048 pasos), 8.70 s frente a 9.96 s (1024) y 1.40 s frente a 2.30 s (256, tramo de 1 paso) | `results/cost_segment.json`; las tres repeticiones de cada medida no se solapan en 256 y 1024 pasos | Ninguno. No se ha medido por que el tramo de 1 paso es un 39 % mas rapido con 256 pasos |
+| 2026-12-03 | Problema B: "esta mal condicionado, por eso el campo no se recupera" (conclusion del paso 4), puesto en duda por la autora | Claude atribuyo al mal condicionamiento del hessiano (6.4e5) que el error de la densidad se quedara en 2.3e-3, y concluyo que "sin regularizacion las escalas de malla no se pueden reconstruir" | Falso tal como estaba escrito: el hessiano no es singular y no hay ruido. Con L-BFGS, misma partida y sin regularizar, el error L2 baja a 3.1e-5 en 1000 iteraciones y a 3.5e-7 en 3000 (perdida 8.2e-13 y 5.4e-17), y sigue bajando. El resultado con Adam mezclaba optimizador y condicionamiento; el mal condicionamiento hace lenta la convergencia, no la impide | `results/opt_lbfgs.json` (parte `opt_lbfgs`, 335 s); test `test_b_lbfgs_recovers_the_field` a 16 x 16 (error 1.2e-9 en 200 iteraciones) | `solve_b_lbfgs` en `optimize.py`. La conclusion del notebook se reescribira: el campo es recuperable en este experimento gemelo sin ruido; con Adam y 1000 iteraciones no se llega. Prediccion previa de Claude (error < 1e-5 y perdida < 1e-12 en 1000 iteraciones): la perdida si (8.2e-13), el error no (3.1e-5) |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -318,6 +319,28 @@ Sin checkpointing (39 pasos no lo justifican).
   orientativa.
 - Tests rapidos a 16 x 16, 200 iteraciones: pasan con las cotas fijadas antes
   del cambio de paso (no se han tocado).
+
+### Problema B con L-BFGS (`results/opt_lbfgs.json`, 2026-12-03)
+Misma malla, partida y perdida que la ejecucion principal (sin regularizar);
+`optax.lbfgs` con memoria 10 y busqueda lineal. 3000 iteraciones en 335 s.
+
+| Iteracion | Perdida | Error L2 de rho0 | Error maximo |
+|---|---|---|---|
+| 100 | 1.6e-7 | 2.1e-3 | 2.0e-2 |
+| 300 | 1.1e-9 | 5.2e-4 | 6.7e-3 |
+| 1000 | 8.2e-13 | 3.1e-5 | 2.6e-4 |
+| 2000 | 5.5e-15 | 3.6e-6 | 3.9e-5 |
+| 3000 | 5.4e-17 | 3.5e-7 | 3.8e-6 |
+| Adam, 1000 (coseno) | 2.4e-7 | 2.3e-3 | 1.5e-2 |
+| Adam + suavidad, 1000 | 1.0e-8 | 1.5e-4 | 1.9e-3 |
+
+- La perdida no sube en ninguna iteracion (mayor cociente 0.999).
+- En 1000 iteraciones L-BFGS deja un error 75 veces menor que Adam y 5 veces
+  menor que Adam con regularizacion, sin regularizar.
+- Sigue convergiendo en la iteracion 3000 (el error se divide por ~10 cada
+  1000 iteraciones): no se ha llegado a un suelo.
+- No comparado: el coste por iteracion (cada iteracion de L-BFGS evalua la
+  perdida varias veces). En tiempo total, 1000 iteraciones son 125 s.
 
 ### Coste de un gradiente (`results/opt_cost.json`, malla 32 x 32, mediana de 5)
 | Problema | Incognitas | Pasos | Tiempo (ms) | ms por paso |

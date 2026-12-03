@@ -253,6 +253,33 @@ def solve_b(problem, lr=0.01, iters=1000, schedule="cosine"):
                 err_max=np.asarray(err_max))
 
 
+def solve_b_lbfgs(problem, iters=1000, memory=10):
+    """Problema B con L-BFGS (optax.lbfgs, busqueda lineal de zoom) en vez de
+    Adam, desde la misma partida. Mismo registro que solve_b. Sirve para
+    separar que parte del error que deja Adam es del optimizador y que parte
+    del mal condicionamiento. Cada iteracion evalua la perdida varias veces
+    (busqueda lineal): no cuesta lo mismo que una de Adam."""
+    loss = problem["loss"]
+    opt = optax.lbfgs(memory_size=memory)
+    value_and_grad = optax.value_and_grad_from_state(loss)
+    record = lambda q: (problem["misfit_loss"](q),) + problem["density_error"](q)
+
+    def body(carry, _):
+        q, state = carry
+        value, grad = value_and_grad(q, state=state)
+        updates, state = opt.update(grad, state, q, value=value, grad=grad, value_fn=loss)
+        return (optax.apply_updates(q, updates), state), record(q)
+
+    def run(q0):
+        (q, _), rec = lax.scan(body, (q0, opt.init(q0)), None, length=iters)
+        rec = jax.tree.map(lambda a, b: jnp.concatenate([a, b[None]]), rec, record(q))
+        return q, rec
+
+    q, (misfit, err_l2, err_max) = jax.jit(run)(problem["q_start"])
+    return dict(q=np.asarray(q), rho=np.exp(np.asarray(q)), misfit=np.asarray(misfit),
+                err_l2=np.asarray(err_l2), err_max=np.asarray(err_max))
+
+
 def error_spectrum(err):
     """Reparte la energia de un campo de error (n x n) por numero de onda
     radial |k| (en ciclos por dominio). Devuelve (k, energia[k]), con

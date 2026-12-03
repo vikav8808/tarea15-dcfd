@@ -611,6 +611,30 @@ def plot_opt_hessian():
     pass  # sin figura propia: los numeros se citan en el notebook y el informe
 
 
+def compute_opt_lbfgs():
+    """Problema B con L-BFGS en vez de Adam (misma partida, sin regularizar,
+    32 x 32): separa lo que es del optimizador de lo que es del mal
+    condicionamiento. 3000 iteraciones, ~6 min."""
+    import time
+    from dcfd import optimize as opt
+
+    P = opt.make_problem_b()
+    t0 = time.perf_counter()
+    r = opt.solve_b_lbfgs(P, iters=3000)
+    elapsed = time.perf_counter() - t0
+    adam = _load("opt_field.json")["main"]
+    marks = [0, 10, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 2500, 3000]
+    _dump("opt_lbfgs.json", dict(
+        n=P["n"], nsteps=P["nsteps"], iters=3000, memory=10, seconds=elapsed,
+        marks=[dict(iter=k, misfit=float(r["misfit"][k]), err_l2=float(r["err_l2"][k]),
+                    err_max=float(r["err_max"][k])) for k in marks],
+        misfit_max_jump=float((r["misfit"][1:] / r["misfit"][:-1]).max()),
+        adam_1000=dict(misfit=adam["misfit_final"], err_l2=adam["err_l2_final"],
+                       err_max=adam["err_max_final"]),
+        misfit=r["misfit"].tolist(), err_l2=r["err_l2"].tolist(), err_max=r["err_max"].tolist(),
+        rho=r["rho"].tolist()))
+
+
 def plot_opt_field():
     out = _load("opt_field.json")
     rho_true = np.array(out["rho_true"])
@@ -755,6 +779,7 @@ PARTS = {
     "opt_params": (compute_opt_params, plot_opt_params),
     "opt_field": (compute_opt_field, plot_opt_field),
     "opt_hessian": (compute_opt_hessian, plot_opt_hessian),
+    "opt_lbfgs": (compute_opt_lbfgs, _no_plot),
     "toro123": (compute_toro123, _no_plot),
     "cfl_history": (compute_cfl_history, _no_plot),
 }

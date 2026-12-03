@@ -223,3 +223,15 @@ def test_trajectory_max_cfl_bounds_initial_and_final_states():
         c = float(opt.trajectory_max_cfl(P, theta))
         c0 = float(cfl_number(P["initial_state"](theta), P["dt"], P["d"], P["d"]))
         assert c >= c0 and c >= opt.final_cfl(P, theta) - 1e-15 and c < 1.0
+
+
+def test_b_lbfgs_recovers_the_field():
+    """Con L-BFGS, 16 x 16 y 200 iteraciones, el campo se recupera (error L2
+    relativo < 1e-6; medido 1.2e-9) y la perdida no sube en ninguna iteracion.
+    Con Adam y las mismas iteraciones el error se queda en ~1e-3: el limite de
+    aquel resultado era el optimizador, no solo el mal condicionamiento."""
+    P = opt.make_problem_b(n=N)
+    r = opt.solve_b_lbfgs(P, iters=200)
+    assert np.isfinite(r["misfit"]).all()
+    assert r["err_l2"][-1] < 1e-6, r["err_l2"][-1]
+    assert (r["misfit"][1:] <= r["misfit"][:-1] * (1 + 1e-12)).all()
