@@ -6,11 +6,14 @@ import pytest
 
 import dcfd  # noqa: F401
 from dcfd.gradcheck import (
+    H_CUBE,
+    H_INTERVAL,
+    H_REQUIREMENT,
     build_problem,
+    directional_errors,
     directional_ad,
     directional_jvp,
-    full_gradient_error,
-    gradient_check,
+    full_gradient_table,
     kink_ratio,
     random_direction,
 )
@@ -24,36 +27,53 @@ SCHEMES = ["split", "unsplit"]
 @pytest.mark.parametrize("scheme", SCHEMES)
 def test_full_gradient_matches_finite_differences(scheme):
     """REQUISITO DE LA TAREA: error relativo del gradiente < 1e-6.
-    Gradiente completo: ||g_AD - g_DF|| / ||g_AD||, con las 1024 componentes."""
+    Gradiente completo, ||g_AD - g_DF|| / ||g_AD||, con las 1024 componentes,
+    en los TRES h de H_REQUIREMENT (1e-6, 3.16e-7, 1e-7), no en el mejor.
+    Esos h se eligieron despues de ver los datos (ver gradcheck.py): con el
+    primer criterio, h = eps^(1/3) ~ 6.1e-6, el requisito NO se cumple
+    (2.0e-6 con split, 1.9e-6 con unsplit); lo documenta el test siguiente."""
     loss, U0 = build_problem("smooth", N, T_END, "vanalbada", scheme=scheme)
-    err, _ = full_gradient_error(loss, U0)
-    assert err < 1e-6, err
+    _, rows = full_gradient_table(loss, U0, hs=H_REQUIREMENT)
+    assert all(r["error"] < 1e-6 for r in rows), rows
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+def test_full_gradient_at_cube_root_eps_fails_in_a_few_components(scheme):
+    """En h = eps^(1/3) el error del gradiente completo esta por encima de
+    1e-6, pero concentrado en pocas incognitas (las que cruzan un cambio de
+    rama de HLLC): la mediana por componente esta muy por debajo y las 20
+    peores llevan casi todo el error al cuadrado."""
+    loss, U0 = build_problem("smooth", N, T_END, "vanalbada", scheme=scheme)
+    _, (row,) = full_gradient_table(loss, U0, hs=(H_CUBE,))
+    assert row["error"] > 1e-6, row          # NO cumple el requisito en este h
+    assert row["median_component"] < 1e-7, row
+    assert row["top20_fraction"] > 0.9, row
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)
 def test_derivative_along_gradient_direction(scheme):
     """Derivada direccional en la direccion del propio gradiente (la de
-    maxima pendiente, que es la que usa el optimizador)."""
+    maxima pendiente, que es la que usa el optimizador): < 1e-6 en TODOS los
+    h de H_INTERVAL (1e-5 ... 1e-7)."""
     loss, U0 = build_problem("smooth", N, T_END, "vanalbada", scheme=scheme)
     g = np.asarray(jax.grad(loss)(U0))
     v = jnp.asarray(g / np.linalg.norm(g))
-    ad, table = gradient_check(loss, U0, v)
-    assert table[:, 2].min() < 1e-6, f"ad={ad}\n{table}"
+    table = directional_errors(loss, U0, v, hs=H_INTERVAL)
+    assert table[:, 1].max() < 1e-6, table
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_derivative_along_random_directions(seed, scheme):
-    """Direcciones aleatorias: prueba mas dura. Una direccion aleatoria solo
-    ve ~1/32 del gradiente (1024 incognitas), asi que el mismo error absoluto
-    pesa 32 veces mas; ademas el error de las diferencias finitas baja como
-    O(h) y no O(h^2), porque min/max/where de HLLC hacen el esquema derivable
-    solo a trozos. Estudio en el chat (solo DF): mejor error alcanzable entre
-    1e-9 y ~6e-7 segun la direccion. Cota 1e-5; los valores van al informe."""
+    """Direcciones aleatorias: una direccion aleatoria solo ve ~1/32 del
+    gradiente (1024 incognitas), asi que el mismo error absoluto pesa 32 veces
+    mas, y el esquema es derivable solo a trozos (ramas de HLLC), de modo que
+    el error no baja de forma regular con h. Cota 1e-5 en TODOS los h de
+    H_INTERVAL (peor valor medido: 2.6e-7)."""
     loss, U0 = build_problem("smooth", N, T_END, "vanalbada", scheme=scheme)
     v = random_direction(U0.shape, seed)
-    ad, table = gradient_check(loss, U0, v)
-    assert table[:, 2].min() < 1e-5, f"ad={ad}\n{table}"
+    table = directional_errors(loss, U0, v, hs=H_INTERVAL)
+    assert table[:, 1].max() < 1e-5, table
 
 
 def test_reverse_mode_equals_forward_mode():

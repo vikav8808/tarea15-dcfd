@@ -70,10 +70,13 @@ def test_a_loss_is_one_at_start_and_zero_at_truth():
 
 def test_a_gradient_matches_finite_differences():
     """Verificacion previa a optimizar: gradiente completo (4 componentes)
-    frente a diferencias finitas centradas, error relativo < 1e-6."""
+    frente a diferencias finitas centradas, error relativo < 1e-6 en los tres
+    h del requisito (1e-6, 3.16e-7, 1e-7), no en el mejor."""
+    from dcfd.gradcheck import H_REQUIREMENT
+
     P = _problem_a()
-    g, table = opt.gradient_table(P["loss"], P["theta_ref"])
-    assert table[:, 1].min() < 1e-6, f"g={g}\n{table}"
+    g, table = opt.gradient_table(P["loss"], P["theta_ref"], hs=H_REQUIREMENT)
+    assert table[:, 1].max() < 1e-6, f"g={g}\n{table}"
 
 
 def test_a_recovers_parameters():

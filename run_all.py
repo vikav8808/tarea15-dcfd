@@ -125,38 +125,95 @@ def plot_pulse():
 
 
 # ------------------------------------------------------------------ gradiente
+GRAD_N, GRAD_T = 16, 0.1
+VAR_NAME = ("rho", "rho u", "rho v", "E")
+
+
+def _branch_summary(loss, U0, scheme, g, hs):
+    """Distancia de cada incognita al cambio de rama de HLLC mas cercano
+    (dcfd.branches) y su relacion con el error de las diferencias finitas en
+    h = eps^(1/3)."""
+    from dcfd import branches
+    from dcfd.gradcheck import H_CUBE, fd_gradient
+    from dcfd.solver import time_grid
+
+    d = 1.0 / GRAD_N
+    dt, nsteps = time_grid(U0, GRAD_T, d, d, cfl=0.3)
+    dist, where = branches.branch_distances(U0, dt, nsteps, d, d, scheme=scheme)
+    absd = np.abs(dist)
+    err = np.abs(fd_gradient(loss, U0, H_CUBE) - g)
+    inside = absd < H_CUBE
+    worst = [np.unravel_index(k, err.shape) for k in np.argsort(err.ravel())[::-1][:5]]
+    return dict(
+        nsteps=nsteps, nearest=float(absd.min()),
+        components_within=[dict(h=float(h), n=int((absd < h).sum())) for h in hs],
+        nearest_kind_count={branches.KINDS[k]: int((where[..., 2] == k).sum())
+                            for k in range(len(branches.KINDS))},
+        n_within_cube=int(inside.sum()),
+        error2_fraction_within_cube=float((err[inside] ** 2).sum() / (err ** 2).sum()),
+        median_error_within_cube=float(np.median(err[inside]) / np.linalg.norm(g)),
+        median_error_rest=float(np.median(err[~inside]) / np.linalg.norm(g)),
+        worst5_at_cube=[dict(
+            component=f"{VAR_NAME[i[0]]}[{i[1]},{i[2]}]",
+            error=float(err[i] / np.linalg.norm(g)), distance=float(dist[i]),
+            step=int(where[i][0]) + 1, evaluation=branches.EVALS[scheme][where[i][1]],
+            kind=branches.KINDS[where[i][2]], face=[int(where[i][3]), int(where[i][4])])
+            for i in worst])
+
+
 def compute_gradcheck():
-    """Error relativo AD vs diferencias finitas centradas en funcion de h
-    (direccion aleatoria, esquema split) y error del gradiente completo."""
-    from dcfd.gradcheck import (build_problem, full_gradient_error,
+    """Gradiente AD frente a diferencias finitas centradas (16 x 16, t = 0.1):
+    derivada direccional en funcion de h (direccion aleatoria, split) para los
+    tres limitadores y los dos estados; gradiente completo por h (van Albada,
+    estado suave, split y unsplit) con las medidas complementarias; derivada a
+    lo largo del gradiente; y cambios de rama de HLLC. Ningun "mejor h": el
+    requisito se mira en los h de gradcheck.H_REQUIREMENT."""
+    import jax
+    import jax.numpy as jnp
+    from dcfd.gradcheck import (H_CUBE, H_INTERVAL, H_REQUIREMENT, H_SQRT, H_TABLE,
+                                build_problem, directional_errors, full_gradient_table,
                                 gradient_check, random_direction)
 
     lines = ["# estado limitador h df_centrada error_relativo  (ad en la cabecera de cada bloque)"]
-    data = dict(n=16, t_end=0.1, scheme="split", directional={}, full={})
+    data = dict(n=GRAD_N, t_end=GRAD_T, scheme="split",
+                criterion=dict(h_requirement=list(H_REQUIREMENT), h_cube=H_CUBE, h_sqrt=H_SQRT,
+                               note="h_requirement elegidos despues de ver los datos; "
+                                    "en h_cube (primer criterio) el requisito no se cumple"),
+                directional={}, full={}, gradient_direction={}, branches={})
     for state in ("smooth", "rest"):
         data["directional"][state] = {}
         for lim in ("vanalbada", "vanleer", "minmod"):
-            loss, U0 = build_problem(state, 16, 0.1, lim, scheme="split")
+            loss, U0 = build_problem(state, GRAD_N, GRAD_T, lim, scheme="split")
             v = random_direction(U0.shape, 0)
             ad, table = gradient_check(loss, U0, v)
-            data["directional"][state][lim] = dict(ad=ad, table=table.tolist(),
-                                                   best=float(table[:, 2].min()))
-            lines.append(f"# {state} {lim} ad={ad:.12e} mejor_error={table[:, 2].min():.2e}")
+            data["directional"][state][lim] = dict(ad=ad, table=table.tolist())
+            lines.append(f"# {state} {lim} ad={ad:.12e}")
             lines += [f"{state} {lim} {h:.3e} {fd:.12e} {err:.3e}" for h, fd, err in table]
     for scheme in ("split", "unsplit"):
-        loss, U0 = build_problem("smooth", 16, 0.1, "vanalbada", scheme=scheme)
-        err, g = full_gradient_error(loss, U0)
-        data["full"][scheme] = dict(norm=float(np.linalg.norm(g)), error=float(err))
-        lines.append(f"# gradiente_completo smooth vanalbada {scheme} "
-                     f"norma={np.linalg.norm(g):.6e} error_relativo={err:.2e}")
+        loss, U0 = build_problem("smooth", GRAD_N, GRAD_T, "vanalbada", scheme=scheme)
+        g, rows = full_gradient_table(loss, U0, hs=H_TABLE)
+        by_h = {r["h"]: r["error"] for r in rows}
+        data["full"][scheme] = dict(
+            norm=float(np.linalg.norm(g)), table=rows,
+            requirement_errors=[by_h[h] for h in H_REQUIREMENT],
+            requirement_max=max(by_h[h] for h in H_REQUIREMENT),
+            error_at_cube=by_h[H_CUBE])
+        lines.append(f"# gradiente_completo smooth vanalbada {scheme} norma={np.linalg.norm(g):.6e}"
+                     "  columnas: h error mediana_por_componente fraccion_componentes_ok top20")
+        lines += [f"completo {scheme} {r['h']:.3e} {r['error']:.3e} {r['median_component']:.3e} "
+                  f"{r['frac_components']:.4f} {r['top20_fraction']:.4f}" for r in rows]
+        v = jnp.asarray(g / np.linalg.norm(g))
+        data["gradient_direction"][scheme] = directional_errors(loss, U0, v, hs=H_TABLE).tolist()
+        data["branches"][scheme] = _branch_summary(loss, U0, scheme, g, H_TABLE)
     (OUT / "gradcheck.txt").write_text("\n".join(lines) + "\n")
     _dump("gradcheck.json", data)
 
 
 def plot_gradcheck():
     data = _load("gradcheck.json")
+    crit = data["criterion"]
     titles = {"smooth": "Estado suave", "rest": "Gas en reposo + pulso de presión"}
-    fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.8), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(14.5, 3.9))
     for ax, state in zip(axes, ("smooth", "rest")):
         for lim, r in data["directional"][state].items():
             table = np.array(r["table"])
@@ -164,9 +221,22 @@ def plot_gradcheck():
                       color=COL[lim], label=LIMITER_NAME[lim])
         ax.axhline(1e-6, color=COL["exacta"], ls="--", lw=1, label=r"requisito $10^{-6}$")
         ax.set_xlabel("paso de las diferencias finitas, $h$")
-        ax.set_title(titles[state])
-    axes[0].set_ylabel("error relativo de la derivada direccional")
+        ax.set_ylabel("error relativo de la derivada direccional")
+        ax.set_title(titles[state] + " (dirección aleatoria)", fontsize=10)
     axes[0].legend(frameon=False, fontsize=8)
+    ax = axes[2]
+    for scheme, color in (("split", COL["vanalbada"]), ("unsplit", COL["forward"])):
+        rows = data["full"][scheme]["table"]
+        ax.loglog([r["h"] for r in rows], [r["error"] for r in rows], "o-", ms=3,
+                  color=color, label=f"gradiente completo, {scheme}")
+    ax.axvspan(min(crit["h_requirement"]), max(crit["h_requirement"]), color="0.9",
+               label="$h$ donde se exige el requisito")
+    ax.axvline(crit["h_cube"], color=COL["grad"], ls=":", lw=1, label=r"$h = \varepsilon^{1/3}$ (no cumple)")
+    ax.axhline(1e-6, color=COL["exacta"], ls="--", lw=1)
+    ax.set_xlabel("paso de las diferencias finitas, $h$")
+    ax.set_ylabel(r"$\|g_{AD} - g_{DF}\| / \|g_{AD}\|$")
+    ax.set_title("Estado suave, van Albada: gradiente completo", fontsize=10)
+    ax.legend(frameon=False, fontsize=7)
     fig.suptitle("Gradiente automático frente a diferencias finitas centradas")
     _save(fig, "gradcheck.png")
 

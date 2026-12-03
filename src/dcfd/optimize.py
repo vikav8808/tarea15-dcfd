@@ -109,9 +109,10 @@ def run_adam(loss, x0, lr, iters, record=lambda x: x):
     return x, values, rec
 
 
-def gradient_table(loss, x, hs=10.0 ** np.arange(-2.0, -8.5, -1.0)):
+def gradient_table(loss, x, hs=10.0 ** np.arange(-2.0, -8.25, -0.5)):
     """Gradiente completo AD frente a diferencias finitas centradas.
-    Devuelve (g_ad, filas (h, ||g_ad - g_df|| / ||g_ad||))."""
+    Devuelve (g_ad, filas (h, ||g_ad - g_df|| / ||g_ad||)). El requisito
+    (< 1e-6) se mira en los h de gradcheck.H_REQUIREMENT, no en el mejor."""
     from .gradcheck import fd_gradient
 
     f = jax.jit(loss)

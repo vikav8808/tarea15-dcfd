@@ -6,7 +6,7 @@
 | 2026-12-01 | Que instalar en Ubuntu para ejecutar el repo | Lista de comandos (venv + pip + pytest) | Las instrucciones ignoraban que ROS 2 anade su `PYTHONPATH` a cada terminal: `pytest` intentaba cargar el plugin `launch_testing` de ROS y abortaba con `ModuleNotFoundError: osrf_pycommon` | Al ejecutar `pytest -q` en el entorno virtual | `unset PYTHONPATH` en la terminal de trabajo |
 | 2026-12-02 | Paso 2: verificar el gradiente con diferencias finitas | El plan inicial (y `test_grad_smoke.py`) derivaba sobre el pulso de presion con gas en reposo y limitador van Leer | En ese estado el esquema NO es derivable: las pendientes valen exactamente 0 y van Leer/minmod tienen un pico ahi, asi que ninguna diferencia finita puede converger al valor de jax.grad. Tambien minmod falla en estados suaves (pico en \|a\| = \|b\|) | Comparando derivadas laterales hacia delante y hacia atras: su diferencia relativa se queda en ~0.1 al bajar h de 1e-4 a 1e-6 con van Leer, y cae como O(h) con un limitador suave | Limitador de van Albada (suave) para gradientes; verificacion en un estado suave generico; test que documenta el fallo |
 | 2026-12-02 | Solver para la Tarea 15 ("JAX finite volume solver from Task 9") | Un solver sin separacion dimensional, sin `vmap` y sin version NumPy, presentado como "el solver de la tarea" | No se ajustaba a la letra del enunciado: la Tarea 7 pide esquema con separacion dimensional y la 9 pide `jit`, `vmap`, `lax.scan` y resultados JAX = NumPy a redondeo. Claude lo menciono solo de pasada | Releyendo el enunciado de las Tareas 7 y 9 y preguntando punto por punto si el solver lo cumplia | Opcion `scheme="split"` (Strang), `simulate_batch` con `vmap`, gemelo `numpy_reference.py` y tests de equivalencia |
-| 2026-12-02 | Paso 2: test del requisito "error del gradiente < 1e-6" | Un test que exigia < 1e-6 en derivadas direccionales aleatorias, suponiendo que el error de las diferencias finitas centradas baja como O(h^2) | El supuesto es falso para este esquema: el error baja como O(h) (min/max/where de HLLC lo hacen derivable solo a trozos) y una direccion aleatoria solo proyecta ~1/32 del gradiente, asi que el mejor error alcanzable se queda entre 1e-9 y ~6e-7 segun la direccion: margen insuficiente | Estudio de convergencia de la derivada direccional para h entre 1e-4 y 3e-7 en las dos variantes del esquema | El requisito se comprueba con el gradiente completo (norma) y con la direccion del gradiente; las direcciones aleatorias se documentan con cota 1e-5 |
+| 2026-12-02 | Paso 2: test del requisito "error del gradiente < 1e-6" | Un test que exigia < 1e-6 en derivadas direccionales aleatorias, suponiendo que el error de las diferencias finitas centradas baja como O(h^2) | El supuesto es falso para este esquema (min/max/where de HLLC lo hacen derivable solo a trozos). [Corregido el 2026-12-03: aqui se escribio que el error "baja como O(h)", y eso no es lo medido. Lo medido es una meseta mientras h es mayor que la distancia al cambio de rama mas cercano y una caida brusca por debajo; ver la entrada del 2026-12-03 y `results/gradcheck.json`.] Ademas, una direccion aleatoria solo proyecta ~1/32 del gradiente, asi que el mejor error alcanzable se queda entre 1e-9 y ~6e-7 segun la direccion: margen insuficiente | Estudio de convergencia de la derivada direccional para h entre 1e-4 y 3e-7 en las dos variantes del esquema | El requisito se comprueba con el gradiente completo (norma) y con la direccion del gradiente; las direcciones aleatorias se documentan con cota 1e-5 |
 | 2026-12-02 | Paso 3: checkpointing del gradiente (`scan` anidado + `jax.checkpoint`) | `simulate_checkpointed` y, en su docstring, la prediccion de que la memoria O(sqrt(nsteps)) se paga con "aproximadamente una simulacion directa adicional" de tiempo | La medida lo desmiente: con checkpointing el gradiente no tarda mas sino MENOS, entre 0.6 y 1.0 simulaciones directas menos (5-10 % mas rapido) en los cuatro tamanos medidos. La prediccion contaba solo el recalculo y no el coste de escribir y leer los intermedios de todos los pasos | `results/cost.json` (n=64, 32-256 pasos, un proceso por configuracion): t_grad_ckpt / t_grad = 0.92, 0.94, 0.90, 0.95 | Docstring corregido con el dato medido; el informe usara los tiempos de `cost.json`, no la estimacion |
 | 2026-12-02 | Paso 3: cuanto cuesta el gradiente frente a una simulacion | La prediccion de que `jax.grad` costaria entre 2 y 4 simulaciones directas (regla habitual del modo inverso) | La medida da 10.5-10.8 simulaciones (9.5-10.3 con checkpointing), unas 3 veces por encima del limite superior predicho. La regla 2-4 cuenta operaciones aritmeticas, no el trasiego de memoria de los intermedios de `lax.scan` | `results/cost.json`: t_grad / t_forward = 10.72, 10.54, 10.48, 10.82 para 32, 64, 128 y 256 pasos | Ninguna cifra de coste se da ya sin medir; el entregable de coste sale de `cost.json` |
 | 2026-12-02 | Paso 4: plan de la optimizacion (problema A) | Un plan que usaba `cases.pressure_pulse` (gaussiana sin periodizar) en un dominio periodico, con partidas de centro hasta 0.3 y anchura hasta 0.16 | El pulso no es periodico: con centro 0.3 y anchura 0.16 queda un salto de presion en el borde del dominio, que el esquema ve como una discontinuidad que depende de los parametros que se optimizan | Revision del plan por la autora antes de escribir codigo | Caso nuevo `cases.periodic_pulse` (exp de cosenos, periodico y suave, tiende a la gaussiana); `test_periodic_pulse_*` comprueban la periodicidad y que el caso antiguo si tiene salto |
@@ -24,6 +24,10 @@
 | 2026-12-03 | Paso 4, problema B: espectro del hessiano (`hessian_spectrum`), detectado en una revision externa | Una funcion que devolvia los autovalores de J^T J / norma y los llamaba "hessiano de la perdida" | Factor 2: como L = r.r / norma, el hessiano en la solucion es 2 J^T J / norma. Los autovalores citados (2.8e-7 a 0.18) eran la mitad de los verdaderos (5.7e-7 a 0.37). La frase "L ~ dq^T H dq" solo era cierta con la matriz que se calculaba, no con el hessiano; el numero de condicion (6.4e5) y la prediccion del modelo cuadratico (3.0e-6) no cambian | Revision externa; confirmado derivando el factor y comparando con `jax.hessian` en malla 8 x 8 (diferencia maxima 5.8e-15 relativa con el factor 2) | `hessian_spectrum` devuelve 2 J^T J / norma; `quadratic_model` = (1/2) dq^T H dq; tests `test_hessian_spectrum_matches_jax_hessian` y `test_quadratic_model_is_half_dq_H_dq`; el espectro pasa a `results/opt_hessian.json` (parte `opt_hessian` de `run_all.py`) |
 | 2026-12-03 | Plan de la correccion del hessiano: umbral de "autovalor pequeno" relativo al maximo | Claude propuso "lambda < 5.6e-4 lambda_max, el mismo conjunto de 73" | Afirmado sin calcular: 1e-4 / 0.1828 = 5.47e-4, no 5.6e-4, y hay un autovalor en 5.52e-4 lambda_max. Con 5.6e-4 son 74 autovalores y el 91.8 % del error, no 73 y el 91.5 % | Al calcular el espectro de 32 x 32 antes de hacer el commit | Se descarta ese umbral (elegido para reproducir un recuento). Criterio nuevo, fijado por la autora sin mirar el resultado: 1e-3 lambda_max como principal y tabla con 1e-2, 1e-3 y 1e-4 |
 | 2026-12-03 | Problema B: criterio de "direccion poco visible" del hessiano | Hasta ahora, umbral absoluto "autovalor < 1e-4" (sobre J^T J / norma), del que salian "73 autovalores con el 91.5 % del error" | No es un error de calculo sino de criterio: un umbral absoluto depende de la normalizacion de la perdida (con el factor 2 corregido el mismo numero 1e-4 selecciona otro conjunto) y se eligio despues de ver el espectro. Ademas, una sola cifra oculta cuanto depende del corte: la fraccion va del 54 % al 99 % | Al corregir el factor 2 del hessiano | Umbral relativo a lambda_max (`LOW_EIG_REL = 1e-3`) y tabla de tres umbrales en `results/opt_hessian.json` y en el notebook: 1e-2 -> 229 autovalores, 99.0 %; 1e-3 -> 93, 94.6 %; 1e-4 -> 30, 53.8 % |
+| 2026-12-03 | Revision externa: el requisito < 1e-6 se informaba con el mejor h | `full_gradient_error` devolvia el minimo sobre h = (1e-6, 1e-7) y los tests y el log citaban "mejor error" (8.50e-08; 4.84e-11 en una curva con vecinos de 2.6e-7 y 4.4e-9) | Seleccion a posteriori: el minimo de una curva irregular no es el error de la verificacion. Afectaba a `test_gradient.py`, `test_optimize.py`, `run_all.py`, el notebook y este log | Revision externa | Ningun minimo sobre h: tabla completa por h en `results/gradcheck.json` y tests que exigen la cota en todos los h de un conjunto fijo |
+| 2026-12-03 | Fijar de antemano el h de la verificacion | Claude propuso h = eps^(1/3) ~ 6.1e-6, "optimo de la diferencia centrada" | El criterio supone error de truncamiento O(h^2), que este esquema no tiene (y este log ya decia el 2026-12-02 que es derivable solo a trozos). Con ese h el gradiente completo NO cumple el requisito: 2.02e-6 (split) y 1.89e-6 (unsplit) | Al calcular la tabla por h antes de tocar los tests | Se conserva el dato en la tabla y en `test_full_gradient_at_cube_root_eps_fails_in_a_few_components`. Medido con `dcfd.branches`: en ese h el 99.98 % (split) y el 100.00 % (unsplit) del error al cuadrado esta en las 80 y 47 incognitas (de 1024) que tienen un cambio de rama del min/max de las velocidades de Davis a menos de h; mediana del error del resto, 5e-11 de la norma del gradiente |
+| 2026-12-03 | Regla de la autora para el h del requisito: "h menor que la distancia medida a la rama mas cercana" | Claude la aplico y propuso h = 3.16e-8 | Error de la autora: la regla no es aplicable. La rama mas cercana esta a 7.7e-8 (split), y por debajo de ~1e-7 domina el redondeo (el error crece como 1 / h: 8.5e-8, 2.7e-7, 5.7e-7, 8.2e-7 para h = 1e-7, 3.16e-8, 1.49e-8, 1e-8). Ademas la distancia minima depende del estado y de la malla | Tabla por h hasta 3.16e-9 | Regla retirada. Requisito: gradiente completo < 1e-6 en h = 1e-6, 3.16e-7 y 1e-7 (split y unsplit). Estos h se eligieron DESPUES de ver los datos; la razon es la estructura medida (ramas por encima de ~1e-6, redondeo por debajo de ~1e-7). 3.16e-8 y sqrt(eps) quedan solo en la tabla |
+| 2026-12-03 | Prediccion antes de medir: "los problemas A y B cumplen < 1e-6 en los tres h" | Prediccion de Claude | Fallo en B: la derivada direccional del test (16 x 16, direccion aleatoria) da 7.0e-8, 2.6e-7 y 1.01e-6 en h = 1e-6, 3.16e-7 y 1e-7. A si cumple (<= 5.9e-9 a 16 x 16; <= 3.5e-9 a 32 x 32 con los dos limitadores) | Midiendo antes de cambiar el test | Medido: es redondeo. La direccion del test solo ve el 0.6 % del gradiente (derivada 8.5e-3 frente a norma 1.32), el suelo eps L / (h \|derivada\|) vale 3e-7 en h = 1e-7 y el error cambia de signo y tamano de forma erratica entre h vecinos (-5.0e-7, +1.0e-6, -1.1e-6, +6.8e-7). En la direccion del gradiente el error es <= 1.7e-9 en todo el intervalo. El test de B queda sin cambiar hasta que la autora decida |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -39,15 +43,46 @@
   baja al refinar. `sod.png`, `convergence.*` y `pulse.png` regenerados con
   split (orden van Leer: 1.46, 1.78, 1.91).
 
-### Gradiente AD frente a diferencias finitas (`results/gradcheck.txt`, n=16, t=0.1)
-- Requisito (< 1e-6), gradiente completo, estado suave + van Albada:
-  error relativo 8.50e-08 (split) y 5.21e-09 (unsplit).
-- Derivada direccional (semilla 0, split), mejor error al variar h:
+### Gradiente AD frente a diferencias finitas (`results/gradcheck.json`, n=16, t=0.1)
+Rehecho el 2026-12-03: ya no se cita ningun "mejor error". Estado suave, van
+Albada, gradiente completo (1024 componentes), error ||g_AD - g_DF|| / ||g_AD||:
+
+| h | split | unsplit | Incognitas con error propio < 1e-6 (split) | Mediana por componente (split) | Direccion del gradiente (split) |
+|---|---|---|---|---|---|
+| 1e-5 | 2.49e-6 | 2.20e-6 | 950 de 1024 | 7.7e-9 | 2.5e-11 |
+| 6.06e-6 = eps^(1/3) | 2.02e-6 | 1.89e-6 | 979 | 4.3e-9 | 1.7e-11 |
+| 3.16e-6 | 1.50e-6 | 1.12e-6 | 995 | 4.4e-9 | 1.1e-10 |
+| 1e-6 (requisito) | 4.39e-7 | 5.21e-9 | 1001 | 1.2e-8 | 7.3e-11 |
+| 3.16e-7 (requisito) | 5.85e-8 | 1.70e-8 | 988 | 3.1e-8 | 1.7e-9 |
+| 1e-7 (requisito) | 8.50e-8 | 5.43e-8 | 936 | 1.1e-7 | 3.8e-12 |
+| 3.16e-8 | 2.69e-7 | 1.69e-7 | 780 | 3.5e-7 | 4.2e-10 |
+| 1.49e-8 = sqrt(eps) | 5.72e-7 | 3.71e-7 | 602 | 7.3e-7 | 2.7e-10 |
+| 1e-8 | 8.24e-7 | 5.30e-7 | 504 | 1.1e-6 | 3.3e-8 |
+| 3.16e-9 | 2.61e-6 | 1.65e-6 | 203 | 3.3e-6 | 1.2e-7 |
+
+- Requisito (< 1e-6) en h = 1e-6, 3.16e-7 y 1e-7: se cumple en los tres con los
+  dos esquemas; peor valor 4.39e-7 (split, h = 1e-6), margen 2.3. En
+  h = eps^(1/3), el criterio fijado de antemano, NO se cumple (2.02e-6 y 1.89e-6).
+  Los h del requisito se eligieron despues de ver esta tabla.
+- Por que: cambios de rama del min/max de las velocidades de Davis en HLLC
+  (`dcfd.branches`). Rama mas cercana a 7.7e-8 (split) y 1.01e-6 (unsplit).
+  Incognitas con una rama a menos de h (split): 118, 80, 47, 18, 7, 2 y 0 para
+  h = 1e-5, eps^(1/3), 3.16e-6, 1e-6, 3.16e-7, 1e-7 y 3.16e-8; (unsplit): 84,
+  47, 21 y 0 desde h = 1e-6. Tipo de la rama mas cercana (split): min de SL en
+  587 incognitas, max de SR en 422, where del contacto en 15; los where de SL y
+  SR, nunca. Por debajo de ~1e-7 el error crece como 1 / h (redondeo).
+- Las 5 peores incognitas en h = eps^(1/3) (split) cruzan todas el min de SL:
+  rho[5,12] a 7.2e-7 (paso 9 de 20), rho[5,13] a 1.06e-6 (paso 9), rho[5,11] a
+  1.50e-6 (paso 9), rho v[0,10] a 1.88e-6 (paso 1) y rho[9,11] a 4.6e-6 (paso 20).
+- Modo inverso frente a modo directo (`jax.jvp`): coinciden a mejor que 1e-10
+  (test `test_reverse_mode_equals_forward_mode`).
+- Derivada direccional (direccion aleatoria, semilla 0, split), error en los
+  tres h del requisito (1e-6, 3.16e-7, 1e-7):
 
 | Estado | van Albada | van Leer | minmod |
 |---|---|---|---|
-| suave | 4.84e-11 | 1.98e-09 | 2.11e-08 |
-| gas en reposo + pulso | 1.61e-09 | 9.24e-03 | 1.64e-03 |
+| suave | 4.4e-9, 1.8e-8, 4.4e-9 | 2.0e-9, 9.5e-9, 3.3e-8 | 2.1e-8, 3.4e-8, 6.0e-8 |
+| gas en reposo + pulso | 1.6e-9, 9.8e-9, 3.6e-8 | 4.4e-2, 2.3e-2, 9.2e-3 | 3.3e-3, 1.6e-3, 9.6e-3 |
 
 ### Coste del gradiente (`results/cost.json`, n=64, van Albada, split)
 Medida corregida (VmHWM, 2026-12-02 por la noche, equipo enchufado). La tabla
