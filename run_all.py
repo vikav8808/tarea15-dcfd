@@ -1,4 +1,15 @@
-"""Regenera todas las figuras del informe:  python run_all.py"""
+"""Regenera todos los resultados y figuras del informe.
+
+    python run_all.py                  calcula todo y dibuja (~45 min)
+    python run_all.py cost convergence solo esas partes
+    python run_all.py --solo-figuras   redibuja a partir de los datos guardados
+                                       en results/ sin recalcular nada
+
+Cada parte tiene dos funciones: compute_<parte>() hace las simulaciones y
+guarda los numeros en results/ (JSON o txt); plot_<parte>() solo lee esos
+ficheros y dibuja. Asi una figura se puede retocar sin repetir el calculo.
+"""
+import json
 import sys
 from pathlib import Path
 
@@ -10,6 +21,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import NullFormatter
 
 import dcfd  # noqa: F401
 from dcfd import cases
@@ -18,125 +30,204 @@ from dcfd.solver import cfl_number, simulate_jit, time_grid
 OUT = ROOT / "results"
 OUT.mkdir(exist_ok=True)
 
+# mismos colores en todas las figuras (y en el notebook)
+COL = {"exacta": "k", "vanalbada": "C0", "vanleer": "C1", "minmod": "C2",
+       "forward": "C7", "grad": "C3", "grad_ckpt": "C0", "reg": "C4"}
+LIMITER_NAME = {"vanalbada": "van Albada", "vanleer": "van Leer", "minmod": "minmod"}
 
-def fig_sod():
+
+def _load(name):
+    return json.loads((OUT / name).read_text())
+
+
+def _dump(name, data):
+    (OUT / name).write_text(json.dumps(data, indent=1))
+
+
+def _plain_log_xticks(ax, values):
+    """Eje x logaritmico con una etiqueta por valor medido, sin etiquetas
+    intermedias (que son las que se pisaban)."""
+    ax.set_xticks(list(values))
+    ax.set_xticklabels([str(int(v)) for v in values])
+    ax.xaxis.set_minor_formatter(NullFormatter())
+
+
+def _save(fig, name):
+    fig.tight_layout()
+    fig.savefig(OUT / name, dpi=200)
+    plt.close(fig)
+
+
+# ------------------------------------------------------------------------ Sod
+def compute_sod():
+    pass  # rapido: se calcula al dibujar
+
+
+def plot_sod():
     x, Wn, We, _ = cases.run_sod(200)
     fig, axes = plt.subplots(1, 3, figsize=(11, 3.2))
-    for ax, num, ex, name in zip(axes, Wn, We, (r"$\rho$", "$u$", "$p$")):
-        ax.plot(x, ex, "k-", lw=1, label="exacta")
-        ax.plot(x, num, "o", ms=2.5, label="MUSCL-HLLC, N=200")
-        ax.set_xlabel("x")
+    names = (r"densidad $\rho$", "velocidad $u$", "presión $p$")
+    for ax, num, ex, name in zip(axes, Wn, We, names):
+        ax.plot(x, ex, "-", color=COL["exacta"], lw=1, label="exacta")
+        ax.plot(x, num, "o", ms=2.5, color=COL["vanleer"], label="MUSCL-HLLC (van Leer), N = 200")
+        ax.set_xlabel("$x$")
+        ax.set_ylabel(name)
         ax.set_title(name)
-    axes[0].legend(frameon=False)
-    fig.suptitle("Tubo de Sod, t = 0.2")
-    fig.tight_layout()
-    fig.savefig(OUT / "sod.png", dpi=200)
-    plt.close(fig)
+    axes[0].legend(frameon=False, fontsize=8)
+    fig.suptitle("Tubo de Sod, $t = 0{,}2$")
+    _save(fig, "sod.png")
 
 
-def fig_convergence():
-    ns = np.array([16, 32, 64, 128])
-    fig, ax = plt.subplots(figsize=(4.5, 3.6))
-    for lim in ("vanleer", "minmod"):
-        e = [cases.run_density_wave(int(n), limiter=lim) for n in ns]
-        ax.loglog(ns, e, "o-", label=lim)
-        np.savetxt(OUT / f"convergence_{lim}.txt", np.c_[ns, e], header="N  error_L1_rho")
-    ax.loglog(ns, 2.0 * ns**-2.0, "k--", lw=1, label=r"$N^{-2}$")
-    ax.set_xlabel("N (celdas por lado)")
+# --------------------------------------------------------------- convergencia
+CONV_LIMITERS = ("vanalbada", "vanleer", "minmod")
+CONV_NS = (16, 32, 64, 128)
+
+
+def compute_convergence():
+    for lim in CONV_LIMITERS:
+        e = [cases.run_density_wave(n, limiter=lim) for n in CONV_NS]
+        np.savetxt(OUT / f"convergence_{lim}.txt", np.c_[CONV_NS, e], header="N  error_L1_rho")
+
+
+def plot_convergence():
+    fig, ax = plt.subplots(figsize=(5.0, 3.8))
+    for lim in CONV_LIMITERS:
+        ns, e = np.loadtxt(OUT / f"convergence_{lim}.txt", unpack=True)
+        order = np.log2(e[-2] / e[-1])
+        ax.loglog(ns, e, "o-", color=COL[lim],
+                  label=f"{LIMITER_NAME[lim]} (orden {order:.2f} entre {int(ns[-2])} y {int(ns[-1])})")
+    ax.loglog(ns, 2.0 * ns**-2.0, "--", color=COL["exacta"], lw=1, label=r"pendiente $N^{-2}$")
+    _plain_log_xticks(ax, ns)
+    ax.set_xlabel("$N$ (celdas por lado)")
     ax.set_ylabel(r"error $L_1$ en $\rho$")
-    ax.set_title("Onda de densidad suave, t = 1")
-    ax.legend(frameon=False)
-    fig.tight_layout()
-    fig.savefig(OUT / "convergence.png", dpi=200)
-    plt.close(fig)
+    ax.set_title("Onda de densidad suave, $t = 1$")
+    ax.legend(frameon=False, fontsize=8)
+    _save(fig, "convergence.png")
 
 
-def fig_pulse():
+# ---------------------------------------------------------------------- pulso
+def compute_pulse():
+    pass  # rapido: se calcula al dibujar
+
+
+def plot_pulse():
     n = 128
     U0, d = cases.pressure_pulse(n)
     dt, nsteps = time_grid(U0, 0.2, d, d, cfl=0.3)
     U = simulate_jit(U0, dt, nsteps, d, d)
     fig, ax = plt.subplots(figsize=(4.4, 3.6))
     im = ax.imshow(np.asarray(U[0]).T, origin="lower", extent=(0, 1, 0, 1), cmap="viridis")
-    fig.colorbar(im, ax=ax, label=r"$\rho$")
-    ax.set_xlabel("x")
-    ax.set_ylabel("y")
-    ax.set_title("Pulso de presion 2D, t = 0.2")
-    fig.tight_layout()
-    fig.savefig(OUT / "pulse.png", dpi=200)
-    plt.close(fig)
+    fig.colorbar(im, ax=ax, label=r"densidad $\rho$")
+    ax.set_xlabel("$x$")
+    ax.set_ylabel("$y$")
+    ax.set_title("Pulso de presión 2D, $t = 0{,}2$")
+    _save(fig, "pulse.png")
 
 
-def fig_gradcheck():
+# ------------------------------------------------------------------ gradiente
+def compute_gradcheck():
     """Error relativo AD vs diferencias finitas centradas en funcion de h
     (direccion aleatoria, esquema split) y error del gradiente completo."""
     from dcfd.gradcheck import (build_problem, full_gradient_error,
                                 gradient_check, random_direction)
 
-    titles = {"smooth": "Estado suave", "rest": "Gas en reposo + pulso"}
-    fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.8), sharey=True)
     lines = ["# estado limitador h df_centrada error_relativo  (ad en la cabecera de cada bloque)"]
-    for ax, state in zip(axes, ("smooth", "rest")):
+    data = dict(n=16, t_end=0.1, scheme="split", directional={}, full={})
+    for state in ("smooth", "rest"):
+        data["directional"][state] = {}
         for lim in ("vanalbada", "vanleer", "minmod"):
             loss, U0 = build_problem(state, 16, 0.1, lim, scheme="split")
             v = random_direction(U0.shape, 0)
             ad, table = gradient_check(loss, U0, v)
-            ax.loglog(table[:, 0], np.maximum(table[:, 2], 1e-16), "o-", ms=3, label=lim)
+            data["directional"][state][lim] = dict(ad=ad, table=table.tolist(),
+                                                   best=float(table[:, 2].min()))
             lines.append(f"# {state} {lim} ad={ad:.12e} mejor_error={table[:, 2].min():.2e}")
             lines += [f"{state} {lim} {h:.3e} {fd:.12e} {err:.3e}" for h, fd, err in table]
-        ax.axhline(1e-6, color="k", ls="--", lw=1)
-        ax.set_xlabel("h")
-        ax.set_title(titles[state])
-    axes[0].set_ylabel("error relativo de la derivada direccional")
-    axes[0].legend(frameon=False)
-    fig.tight_layout()
-    fig.savefig(OUT / "gradcheck.png", dpi=200)
-    plt.close(fig)
     for scheme in ("split", "unsplit"):
         loss, U0 = build_problem("smooth", 16, 0.1, "vanalbada", scheme=scheme)
         err, g = full_gradient_error(loss, U0)
+        data["full"][scheme] = dict(norm=float(np.linalg.norm(g)), error=float(err))
         lines.append(f"# gradiente_completo smooth vanalbada {scheme} "
                      f"norma={np.linalg.norm(g):.6e} error_relativo={err:.2e}")
     (OUT / "gradcheck.txt").write_text("\n".join(lines) + "\n")
+    _dump("gradcheck.json", data)
 
 
-def fig_cost():
+def plot_gradcheck():
+    data = _load("gradcheck.json")
+    titles = {"smooth": "Estado suave", "rest": "Gas en reposo + pulso de presión"}
+    fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.8), sharey=True)
+    for ax, state in zip(axes, ("smooth", "rest")):
+        for lim, r in data["directional"][state].items():
+            table = np.array(r["table"])
+            ax.loglog(table[:, 0], np.maximum(table[:, 2], 1e-16), "o-", ms=3,
+                      color=COL[lim], label=LIMITER_NAME[lim])
+        ax.axhline(1e-6, color=COL["exacta"], ls="--", lw=1, label=r"requisito $10^{-6}$")
+        ax.set_xlabel("paso de las diferencias finitas, $h$")
+        ax.set_title(titles[state])
+    axes[0].set_ylabel("error relativo de la derivada direccional")
+    axes[0].legend(frameon=False, fontsize=8)
+    fig.suptitle("Gradiente automático frente a diferencias finitas centradas")
+    _save(fig, "gradcheck.png")
+
+
+# ---------------------------------------------------------------------- coste
+COST_N = 64
+COST_STEPS = (32, 64, 128, 256)          # los tres modos
+COST_STEPS_CKPT = (512, 1024, 2048)      # sin "grad": no cabria en memoria
+
+
+def compute_cost():
     """Memoria y tiempo del gradiente con y sin checkpointing (malla 64^2).
-    Tarda unos minutos: lanza un proceso nuevo por cada medida."""
-    import json
+    Lanza un proceso nuevo por cada medida. Tarda ~10 min."""
+    from dcfd.cost import run_matrix
 
-    from dcfd.cost import MODES, run_matrix
+    data = run_matrix(n=COST_N, steps=COST_STEPS)
+    data += run_matrix(n=COST_N, steps=COST_STEPS_CKPT, modes=("forward", "grad_ckpt"))
+    _dump("cost.json", data)
 
-    data = run_matrix(n=64, steps=(32, 64, 128, 256))
-    (OUT / "cost.json").write_text(json.dumps(data, indent=1))
-    labels = {"forward": "simulacion", "grad": "gradiente",
+
+def plot_cost():
+    from dcfd.cost import MODES
+
+    data = _load("cost.json")
+    labels = {"forward": "simulación directa", "grad": "gradiente",
               "grad_ckpt": "gradiente + checkpointing"}
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.5, 3.8))
+    fig, (a1, a2, a3) = plt.subplots(1, 3, figsize=(14.5, 4.0))
+    all_steps = sorted({r["nsteps"] for r in data})
     for mode in MODES:
-        rows = [r for r in data if r["mode"] == mode]
-        steps = [r["nsteps"] for r in rows]
-        a1.loglog(steps, [r["peak_mb"] for r in rows], "o-", label=labels[mode])
-        a2.loglog(steps, [r["t_run"] for r in rows], "o-", label=labels[mode])
-    a1.set_ylabel("pico de memoria del proceso (MB)")
-    a2.set_ylabel("tiempo por llamada, sin compilar (s)")
-    for ax in (a1, a2):
-        ax.set_xlabel("numero de pasos de tiempo")
-    a1.legend(frameon=False)
-    fig.suptitle("Coste del gradiente, malla 64 x 64")
-    fig.tight_layout()
-    fig.savefig(OUT / "cost.png", dpi=200)
-    plt.close(fig)
+        rows = sorted((r for r in data if r["mode"] == mode), key=lambda r: r["nsteps"])
+        steps = np.array([r["nsteps"] for r in rows])
+        a1.loglog(steps, [r["peak_mb"] for r in rows], "o-", color=COL[mode], label=labels[mode])
+        if mode != "forward":
+            extra = np.array([r["run_peak_mb"] - r["rss_before_runs_mb"] for r in rows])
+            a2.loglog(steps, extra, "o-", color=COL[mode], label=labels[mode])
+            ref, name = ((steps / steps[0]) ** 1.0, r"$\propto n$") if mode == "grad" else \
+                        ((steps / steps[0]) ** 0.5, r"$\propto \sqrt{n}$")
+            a2.loglog(steps, extra[0] * ref, ":", color=COL[mode], lw=1, label=name)
+        a3.loglog(steps, [r["t_run"] for r in rows], "o-", color=COL[mode], label=labels[mode])
+    a1.set_ylabel("memoria pico del proceso, VmHWM (MB)")
+    a1.set_title("Memoria pico (incluye compilación)")
+    a2.set_ylabel("memoria añadida al ejecutar (MB)")
+    a2.set_title("Memoria añadida por una llamada ya compilada")
+    a3.set_ylabel("tiempo por llamada, sin compilación (s)")
+    a3.set_title("Tiempo")
+    a1.set_ylim(top=3e4)  # hueco para la leyenda encima de las curvas
+    for ax in (a1, a2, a3):
+        _plain_log_xticks(ax, all_steps)
+        ax.set_xlabel("número de pasos de tiempo, $n$")
+        ax.legend(frameon=False, fontsize=8)
+    fig.suptitle(f"Coste del gradiente, malla {COST_N} × {COST_N}")
+    _save(fig, "cost.png")
 
 
-def fig_opt_params():
-    """Problema A: recuperar los 4 parametros del pulso. Tarda ~10 min
+# ------------------------------------------------------------------ problema A
+def compute_opt_params():
+    """Problema A: recuperar los 4 parametros del pulso. Tarda ~12 min
     (la mayor parte, las 8 partidas en paralelo con vmap)."""
-    import json
-
     from dcfd import optimize as opt
 
     lr, iters = 0.02, 400
-    names = ("amplitud", "$x_0$", "$y_0$", "anchura")
     out = dict(lr=lr, iters=iters, phys_true=list(opt.PHYS_TRUE),
                phys_start=list(opt.PHYS_START), tol=opt.TOL_CONVERGED, runs={})
     for lim in ("vanalbada", "vanleer"):
@@ -155,7 +246,7 @@ def fig_opt_params():
             # primera iteracion a partir de la cual el error no vuelve a pasar del 1 %
             iter_within_tol=int(len(err) - np.argmin(inside[::-1])) if inside[-1] else None,
             cfl_final=opt.final_cfl(P, r["theta"]))
-    (OUT / "opt_params.json").write_text(json.dumps(out, indent=1))
+    _dump("opt_params.json", out)
 
     seeds = list(range(8))
     P = opt.make_problem_a(checkpoint=True)
@@ -169,45 +260,51 @@ def fig_opt_params():
                  scaled_error_final=np.abs(m["theta"] - np.asarray(P["theta_true"])).max(axis=1).tolist(),
                  cfl_final=[opt.final_cfl(P, t) for t in m["theta"]],
                  loss=m["loss"].tolist(), theta_hist=m["theta_hist"].tolist())
-    (OUT / "opt_multistart.json").write_text(json.dumps(multi, indent=1))
+    _dump("opt_multistart.json", multi)
 
-    fig, (a1, a2, a3) = plt.subplots(1, 3, figsize=(13.5, 3.9))
+
+def plot_opt_params():
+    from dcfd import optimize as opt
+
+    out, multi = _load("opt_params.json"), _load("opt_multistart.json")
+    iters = out["iters"]
+    theta_true = np.asarray(opt.to_theta(out["phys_true"]))
     it = np.arange(iters + 1)
+    fig, (a1, a2, a3) = plt.subplots(1, 3, figsize=(13.5, 3.9))
     floor = 1e-20  # la perdida llega a redondeo: se recorta para la escala log
     for lim, style in (("vanalbada", "-"), ("vanleer", "--")):
-        a1.semilogy(it, np.maximum(out["runs"][lim]["loss"], floor), style, label=lim)
-    a1.set_xlabel("iteracion de Adam")
-    a1.set_ylabel("perdida normalizada (1 en la partida)")
-    a1.set_title("Perdida, partida del enunciado")
+        a1.semilogy(it, np.maximum(out["runs"][lim]["loss"], floor), style,
+                    color=COL[lim], label=LIMITER_NAME[lim])
+    a1.set_xlabel("iteración de Adam")
+    a1.set_ylabel("pérdida normalizada (1 en la partida)")
+    a1.set_title("Pérdida, partida del enunciado")
     a1.legend(frameon=False)
     hist = np.asarray(opt.to_phys(np.asarray(out["runs"]["vanalbada"]["theta_hist"])))
-    for k, name in enumerate(names):
-        a2.plot(it, hist[:, k] / opt.PHYS_TRUE[k], label=name)
-    a2.axhline(1.0, color="k", lw=0.8, ls=":")
-    a2.set_xlabel("iteracion de Adam")
-    a2.set_ylabel("parametro / valor verdadero")
-    a2.set_title("Historial de parametros (van Albada)")
+    for k, name in enumerate(("amplitud $a$", "$x_0$", "$y_0$", "anchura $w$")):
+        a2.plot(it, hist[:, k] / out["phys_true"][k], label=name)
+    a2.axhline(1.0, color=COL["exacta"], lw=0.8, ls=":")
+    a2.set_xlabel("iteración de Adam")
+    a2.set_ylabel("parámetro / valor verdadero")
+    a2.set_title("Historial de parámetros (van Albada)")
     a2.legend(frameon=False, ncol=2)
-    for k, seed in enumerate(seeds):
-        e = np.abs(m["theta_hist"][k] - np.asarray(P["theta_true"])).max(axis=1)
+    hist_m = np.asarray(multi["theta_hist"])
+    for k, seed in enumerate(multi["seeds"]):
+        e = np.abs(hist_m[k] - theta_true).max(axis=1)
         a3.semilogy(it, np.maximum(e, 1e-12), lw=1, label=f"semilla {seed}")
-    a3.axhline(opt.TOL_CONVERGED, color="k", lw=0.8, ls="--")
-    a3.set_xlabel("iteracion de Adam")
-    a3.set_ylabel("error maximo de los parametros escalados")
-    a3.set_title(f"8 partidas (vmap): convergen {int(ok.sum())} de 8")
+    a3.axhline(out["tol"], color=COL["exacta"], lw=0.8, ls="--", label="criterio 1 %")
+    a3.set_xlabel("iteración de Adam")
+    a3.set_ylabel("error máximo de los parámetros escalados")
+    a3.set_title(f"{len(multi['seeds'])} partidas (vmap): convergen {multi['n_converged']}")
     a3.legend(frameon=False, fontsize=7, ncol=2)
-    fig.tight_layout()
-    fig.savefig(OUT / "opt_params.png", dpi=200)
-    plt.close(fig)
+    _save(fig, "opt_params.png")
 
 
-def fig_opt_field():
+# ------------------------------------------------------------------ problema B
+def compute_opt_field():
     """Problema B: recuperar la densidad inicial completa (1024 incognitas).
     Tambien mide el coste del gradiente en A y en B y, aparte, una unica
     ejecucion con penalizacion de suavidad. Adam con paso decreciente (coseno);
     las dos ejecuciones se repiten con paso constante para comparar. Tarda ~9 min."""
-    import json
-
     from dcfd import optimize as opt
 
     lr, iters, weight = 0.01, 1000, 0.1
@@ -261,7 +358,7 @@ def fig_opt_field():
                      least_visible_fraction_k_ge_8=float(E_min[8:].sum() / E_min.sum()),
                      quadratic_model_loss=float(eq @ (V * w) @ V.T @ eq)),
         cfl_final=float(cfl_number(P["final_state"](np.log(r["rho"])), P["dt"], P["d"], P["d"])))
-    (OUT / "opt_field.json").write_text(json.dumps(out, indent=1))
+    _dump("opt_field.json", out)
 
     # coste de un gradiente: 4 incognitas (A) frente a 1024 (B), misma malla y pasos
     PA = opt.make_problem_a(grid=(P["dt"], P["nsteps"]))
@@ -274,62 +371,87 @@ def fig_opt_field():
         t, runs = opt.time_gradient(loss, x0)
         cost.append(dict(problem=name, unknowns=unknowns, n=prob["n"], nsteps=prob["nsteps"],
                          t_grad=t, t_grad_per_step=t / prob["nsteps"], runs=runs))
-    (OUT / "opt_cost.json").write_text(json.dumps(cost, indent=1))
+    _dump("opt_cost.json", cost)
 
-    it = np.arange(iters + 1)
+
+def plot_opt_field():
+    out = _load("opt_field.json")
+    rho_true = np.array(out["rho_true"])
+    r, rr = out["main"], out["regularized"]
+    rc, rrc = out["constant_lr"]["main"], out["constant_lr"]["regularized"]
+    weight = rr["weight"]
+    it = np.arange(out["iters"] + 1)
     ext = (0, 1, 0, 1)
+
     fig, axes = plt.subplots(1, 4, figsize=(16, 3.7))
     ax = axes[0]
-    ax.semilogy(it, r["misfit"], label="perdida (estado final)")
-    ax.semilogy(it, r["err_l2"], label=r"error $L_2$ relativo de $\rho_0$")
-    ax.set_xlabel("iteracion de Adam")
-    ax.set_title("Perdida y error de la densidad inicial")
+    ax.semilogy(it, r["misfit"], color=COL["vanalbada"], label="pérdida (estado final)")
+    ax.semilogy(it, r["err_l2"], color=COL["grad"], label=r"error $L_2$ relativo de $\rho_0$")
+    ax.set_xlabel("iteración de Adam")
+    ax.set_ylabel("valor (adimensional)")
+    ax.set_title("Pérdida y error de la densidad inicial")
     ax.legend(frameon=False, fontsize=8)
     vmin, vmax = rho_true.min(), rho_true.max()
     for ax, field, title in ((axes[1], rho_true, r"$\rho_0$ verdadera"),
-                             (axes[2], r["rho"], r"$\rho_0$ recuperada")):
+                             (axes[2], np.array(r["rho"]), r"$\rho_0$ recuperada")):
         im = ax.imshow(field.T, origin="lower", extent=ext, vmin=vmin, vmax=vmax, cmap="viridis")
         fig.colorbar(im, ax=ax, fraction=0.046)
         ax.set_title(title)
-    diff = r["rho"] - rho_true
+    diff = np.array(r["rho"]) - rho_true
     lim = np.abs(diff).max()
     im = axes[3].imshow(diff.T, origin="lower", extent=ext, vmin=-lim, vmax=lim, cmap="RdBu_r")
     fig.colorbar(im, ax=axes[3], fraction=0.046)
-    axes[3].set_title("recuperada - verdadera")
+    axes[3].set_title("recuperada − verdadera")
     for ax in axes[1:]:
-        ax.set_xlabel("x")
-        ax.set_ylabel("y")
-    fig.tight_layout()
-    fig.savefig(OUT / "opt_field.png", dpi=200)
-    plt.close(fig)
+        ax.set_xlabel("$x$")
+        ax.set_ylabel("$y$")
+    _save(fig, "opt_field.png")
 
     # figura aparte: una unica ejecucion con penalizacion de suavidad
     fig, axes = plt.subplots(1, 4, figsize=(16, 3.7))
-    for ax, key, title in ((axes[0], "misfit", "Perdida (estado final)"),
+    for ax, key, title in ((axes[0], "misfit", "Pérdida (estado final)"),
                            (axes[1], "err_l2", r"Error $L_2$ relativo de $\rho_0$")):
-        ax.semilogy(it, rc[key], ":", color="C0", lw=1, label="sin regularizar, paso constante")
-        ax.semilogy(it, rrc[key], ":", color="C1", lw=1, label="suavidad, paso constante")
-        ax.semilogy(it, r[key], color="C0", label="sin regularizar, paso coseno")
-        ax.semilogy(it, rr[key], color="C1", label=f"suavidad (peso {weight}), paso coseno")
-        ax.set_xlabel("iteracion de Adam")
+        ax.semilogy(it, rc[key], ":", color=COL["vanalbada"], lw=1, label="sin regularizar, paso constante")
+        ax.semilogy(it, rrc[key], ":", color=COL["reg"], lw=1, label="suavidad, paso constante")
+        ax.semilogy(it, r[key], color=COL["vanalbada"], label="sin regularizar, paso coseno")
+        ax.semilogy(it, rr[key], color=COL["reg"], label=f"suavidad (peso {weight}), paso coseno")
+        ax.set_xlabel("iteración de Adam")
+        ax.set_ylabel("valor (adimensional)")
         ax.set_title(title)
         ax.legend(frameon=False, fontsize=7)
-    for ax, res, title in ((axes[2], r, "error, sin regularizar"),
-                           (axes[3], rr, "error, con suavidad")):
-        im = ax.imshow((res["rho"] - rho_true).T, origin="lower", extent=ext,
+    for ax, res, title in ((axes[2], r, "error de $\\rho_0$, sin regularizar"),
+                           (axes[3], rr, "error de $\\rho_0$, con suavidad")):
+        im = ax.imshow((np.array(res["rho"]) - rho_true).T, origin="lower", extent=ext,
                        vmin=-lim, vmax=lim, cmap="RdBu_r")
         fig.colorbar(im, ax=ax, fraction=0.046)
         ax.set_title(title)
-        ax.set_xlabel("x")
-        ax.set_ylabel("y")
-    fig.tight_layout()
-    fig.savefig(OUT / "opt_field_reg.png", dpi=200)
-    plt.close(fig)
+        ax.set_xlabel("$x$")
+        ax.set_ylabel("$y$")
+    _save(fig, "opt_field_reg.png")
 
+
+PARTS = {
+    "sod": (compute_sod, plot_sod),
+    "convergence": (compute_convergence, plot_convergence),
+    "pulse": (compute_pulse, plot_pulse),
+    "gradcheck": (compute_gradcheck, plot_gradcheck),
+    "cost": (compute_cost, plot_cost),
+    "opt_params": (compute_opt_params, plot_opt_params),
+    "opt_field": (compute_opt_field, plot_opt_field),
+}
 
 if __name__ == "__main__":
-    for f in (fig_sod, fig_convergence, fig_pulse, fig_gradcheck, fig_cost,
-              fig_opt_params, fig_opt_field):
-        print("generando", f.__name__)
-        f()
-    print("figuras en", OUT)
+    args = sys.argv[1:]
+    plots_only = "--solo-figuras" in args
+    names = [a for a in args if not a.startswith("--")] or list(PARTS)
+    unknown = [n for n in names if n not in PARTS]
+    if unknown:
+        sys.exit(f"partes desconocidas: {unknown}; disponibles: {list(PARTS)}")
+    for name in names:
+        compute, plot = PARTS[name]
+        if not plots_only:
+            print("calculando", name)
+            compute()
+        print("dibujando", name)
+        plot()
+    print("resultados y figuras en", OUT)

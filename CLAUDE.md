@@ -18,7 +18,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - `src/dcfd/exact_riemann.py`  Riemann exacto (NumPy, solo referencia)
 - `src/dcfd/cases.py`   condiciones iniciales y casos de validacion
 - `src/dcfd/gradcheck.py`  funcional de coste, jax.grad y verificacion con diferencias finitas
-- `src/dcfd/cost.py`  medida de memoria y tiempo del gradiente (un proceso por medida)
+- `src/dcfd/cost.py`  medida de memoria (VmHWM) y tiempo del gradiente (un proceso por medida)
 - `src/dcfd/optimize.py`  paso 4: Adam (Optax) dentro de `lax.scan`, apto para `vmap`;
   problema A (4 parametros del pulso periodico, `theta` escalado, anchura en log);
   problema B (densidad inicial completa, `rho0 = exp(q)`), espectro del hessiano
@@ -55,6 +55,17 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   `solve_b`). Con paso constante la perdida da saltos cerca del minimo; con
   coseno no, pero sin regularizar acaba algo peor en las mismas iteraciones.
   Mirar siempre el historial entero, no solo el ultimo valor.
+
+## Medidas de coste
+- Memoria: pico de memoria residente del propio proceso, `VmHWM` de `/proc/self/status`.
+  NUNCA `ru_maxrss`: en Linux se hereda del proceso padre (la "base de 1,2 GB" de la
+  primera version de `cost.json` era la memoria de `run_all.py`, no la del proceso medido).
+- Valores reales (64 x 64): ~275 MB antes de compilar (importar JAX y preparar el estado);
+  gradiente ~20 MB por paso (lineal);
+  con checkpointing la memoria anadida crece como la raiz del numero de pasos.
+- Tiempos: medir con el portatil enchufado y sin otros procesos; con bateria salen hasta
+  un 60 % mas lentos. `cost.json` guarda `on_ac_power` en cada medida.
+- `python run_all.py <parte>` recalcula una parte; `--solo-figuras` redibuja desde `results/`.
 
 ## Soluciones de referencia
 - Sod: Riemann exacto, p* = 0.30313, u* = 0.92745 (Toro, tabla 4.2).

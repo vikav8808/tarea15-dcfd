@@ -1,14 +1,28 @@
 """Coste en memoria y tiempo del gradiente (entregable de la Tarea 15).
 
-La memoria se mide como pico de memoria residente del proceso (ru_maxrss).
-Ese valor es un maximo historico, asi que CADA configuracion se mide en un
-proceso nuevo:   python -m dcfd.cost <modo> <n> <nsteps>
+La memoria se mide como pico de memoria residente del proceso: campo VmHWM de
+/proc/self/status (solo Linux). Es un maximo historico, asi que CADA
+configuracion se mide en un proceso nuevo:  python -m dcfd.cost <modo> <n> <nsteps>
 Modos: forward (solo simular), grad (jax.grad), grad_ckpt (con checkpointing).
 Se separa el tiempo de compilacion (primera llamada) del de ejecucion.
+
+OJO: NO usar resource.getrusage(...).ru_maxrss. En Linux ese valor se hereda
+del proceso padre a traves de fork/exec: un hijo recien lanzado ya "tiene" el
+pico del padre. La primera version lo usaba y la "memoria base" de las doce
+medidas era, identica al byte, la de run_all.py. VmHWM pertenece al espacio de
+memoria del propio proceso y no se hereda.
+
+Se dan tres valores, en MB:
+  base_mb      VmHWM tras importar JAX y construir el estado inicial, antes de
+               compilar nada.
+  peak_mb      VmHWM al final: pico de TODO el proceso, compilacion incluida.
+  run_peak_mb  pico solo durante las llamadas ya compiladas. Tras la primera
+               llamada (que compila) se reinicia VmHWM escribiendo "5" en
+               /proc/self/clear_refs; None si el sistema no lo permite.
+  rss_before_runs_mb  memoria residente (VmRSS) justo antes de esas llamadas.
 """
 import json
 import os
-import resource
 import subprocess
 import sys
 import time
@@ -17,8 +31,47 @@ MODES = ("forward", "grad", "grad_ckpt")
 KW = dict(limiter="vanalbada", scheme="split")
 
 
+def _status_mb(field):
+    """Campo de /proc/self/status en MB (el fichero lo da en kB)."""
+    with open("/proc/self/status") as f:
+        for line in f:
+            if line.startswith(field + ":"):
+                return int(line.split()[1]) / 1024.0
+    raise RuntimeError(f"/proc/self/status no tiene el campo {field}")
+
+
 def _peak_mb():
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0  # Linux: kB
+    """Pico de memoria residente de ESTE proceso (no se hereda del padre)."""
+    return _status_mb("VmHWM")
+
+
+def _reset_peak():
+    """Reinicia VmHWM al valor actual de la memoria residente. Devuelve False
+    si el sistema no lo permite."""
+    try:
+        with open("/proc/self/clear_refs", "w") as f:
+            f.write("5")
+        return True
+    except OSError:
+        return False
+
+
+def _on_ac_power():
+    """True/False segun el equipo este enchufado o con bateria; None si no se
+    puede saber. Con bateria los TIEMPOS salen mas lentos y dispersos (la
+    memoria no cambia), asi que se guarda junto a cada medida."""
+    import glob
+
+    for d in glob.glob("/sys/class/power_supply/*"):
+        try:
+            with open(d + "/type") as f:
+                if f.read().strip() != "Mains":
+                    continue
+            with open(d + "/online") as f:
+                return f.read().strip() == "1"
+        except OSError:
+            pass
+    return None
 
 
 def measure(mode, n, nsteps, repeats=3):
@@ -38,6 +91,9 @@ def measure(mode, n, nsteps, repeats=3):
     t0 = time.perf_counter()
     jax.block_until_ready(f(U0))
     t_first = time.perf_counter() - t0
+    first_peak_mb = _peak_mb()        # pico hasta aqui: compilacion + primera llamada
+    could_reset = _reset_peak()       # a partir de aqui, pico solo de la ejecucion
+    rss_before_runs_mb = _status_mb("VmRSS")
     runs = []
     for _ in range(repeats):
         t0 = time.perf_counter()
@@ -46,7 +102,10 @@ def measure(mode, n, nsteps, repeats=3):
     t_run = sorted(runs)[len(runs) // 2]
     return dict(mode=mode, n=n, nsteps=nsteps, t_run=t_run,
                 t_compile=max(t_first - t_run, 0.0), runs=runs,
-                peak_mb=_peak_mb(), base_mb=base_mb)
+                base_mb=base_mb, peak_mb=max(first_peak_mb, _peak_mb()),
+                run_peak_mb=_peak_mb() if could_reset else None,
+                rss_before_runs_mb=rss_before_runs_mb,
+                on_ac_power=_on_ac_power())
 
 
 def run_matrix(n=64, steps=(32, 64, 128, 256), modes=MODES):
@@ -62,7 +121,8 @@ def run_matrix(n=64, steps=(32, 64, 128, 256), modes=MODES):
                 env=env, capture_output=True, text=True, check=True)
             out.append(json.loads(r.stdout.strip().splitlines()[-1]))
             print("  ", out[-1]["mode"], nsteps, "pasos:",
-                  f"{out[-1]['t_run']:.3f} s, pico {out[-1]['peak_mb']:.0f} MB")
+                  f"{out[-1]['t_run']:.3f} s, pico {out[-1]['peak_mb']:.0f} MB "
+                  f"(base {out[-1]['base_mb']:.0f} MB)")
     return out
 
 

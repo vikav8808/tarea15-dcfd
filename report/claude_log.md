@@ -18,6 +18,9 @@
 | 2026-12-02 | Paso 4, ajuste: Adam con paso decreciente (`optax.cosine_decay_schedule`) en el problema B | Al dar el resultado con paso constante se atribuyeron los saltos de la perdida al paso constante "como hipotesis", y se dio a entender que un paso decreciente seria una mejora sin mas | Media verdad: los saltos SI desaparecen (mayor subida entre iteraciones 1.01, frente a 5.1 y 2.4), pero la ejecucion sin regularizar acaba PEOR con el mismo numero de iteraciones: perdida 2.4e-7 frente a 2.7e-8 y error L2 de la densidad 2.3e-3 frente a 1.1e-3, porque el paso medio es la mitad. Solo la ejecucion con suavidad mejora (1.5e-4 frente a 1.7e-4 al final) | `results/opt_field.json`: bloques `main`/`regularized` (coseno) frente a `constant_lr` | Coseno como configuracion principal (historial sin saltos, el valor final es representativo); las ejecuciones de paso constante se conservan en el JSON y en `opt_field_reg.png` para comparar |
 | 2026-12-02 | Paso 5: notebook de entrega que se ejecute en menos de 5 minutos con `QUICK = True` | Una primera version con una estimacion previa de ~250 s | La estimacion era falsa: tardo 5 min 23 s (318 s). Lo que domina no son las simulaciones sino las compilaciones de JAX (10-20 s por cada `jit` de un gradiente), que la estimacion contaba a la baja | `jupyter nbconvert --execute` con el tiempo por celda | Se quitaron compilaciones repetidas (reutilizar el gradiente ya calculado, la partida nominal de A como fila 0 del lote de `vmap`, la ejecucion con suavidad de B y la comparacion A/B leidas de `results/` en modo rapido): 4 min 4 s medidos |
 | 2026-12-02 | Paso 5: textos que comentan cada figura y cada numero del notebook | Comentarios escritos ANTES de ver la salida: "la deriva de conservacion es ~1e-15", "en el estado suave la curva de error del gradiente tiene forma de V", "el 90 % del error esta en direcciones con autovalor < 1e-3 del maximo" | Tres afirmaciones no coincidian con lo que el propio notebook imprimia: la deriva es 1e-13 (1e-16 relativa); la curva del estado suave es irregular (derivable a trozos por HLLC), con un minimo optimista; y en la malla rapida de 16 x 16 no hay ningun autovalor por debajo de ese umbral (condicion 8e2, no 6e5) | Leyendo la salida y las figuras del notebook ejecutado, celda a celda | Textos corregidos; la metrica del hessiano pasa a ser "el 10 % de direcciones menos visibles", valida en las dos mallas |
+| 2026-12-02 | Paso 3: medir el coste en memoria del gradiente (`src/dcfd/cost.py`, codigo escrito en el chat) | Una medida basada en `resource.getrusage(...).ru_maxrss`, con cada configuracion en un proceso nuevo "para que el pico no se arrastre" | Error del codigo: en Linux `ru_maxrss` se hereda del proceso padre a traves de fork/exec. La "memoria base" (1239.4921875 MB) no era la del proceso medido sino la de `run_all.py`, y tapaba todo lo que quedara por debajo: de ahi salieron las frases "el checkpointing no supera la base" y "+0 MB", que no median nada. La memoria del gradiente normal tambien estaba mal (+520 MB con 64 pasos; real 1272 MB) | La base era identica al byte en los doce procesos independientes de `cost.json`. Comprobado despues con un padre que reserva 0, 400 y 1200 MB: el hijo da `ru_maxrss` = 12, 412 y 1212 MB y `VmHWM` = 9.6 MB en los tres casos | Medida con `VmHWM` de `/proc/self/status`, mas la memoria anadida por las llamadas ya compiladas (reiniciando el pico con `/proc/self/clear_refs`); `tests/test_cost.py` reproduce el fallo (hijo: VmHWM 151 MB, ru_maxrss 1663 MB con un padre de 1.5 GB); barrido repetido y ampliado hasta 2048 pasos |
+| 2026-12-02 | Repetir el barrido de coste con la medida corregida | Un primer barrido nuevo cuyos tiempos salian hasta un 60 % mas lentos y con mucha dispersion, que estuve a punto de guardar como resultado | El portatil estaba funcionando con bateria (y se enchufo a mitad del barrido): los tiempos no eran comparables entre si ni con los anteriores. La memoria no cambiaba | Al comparar con los tiempos de la tarde (0.29 s frente a 0.43-0.60 s el mismo gradiente) y mirar `/sys/class/power_supply` | Barrido repetido entero con el equipo enchufado; cada medida guarda `on_ac_power` |
+| 2026-12-02 | Explicaciones causales del notebook (revision pregunta a pregunta) | Frases dadas como hechos: "el gradiente cuesta 10 simulaciones por escribir y leer los intermedios", "el checkpointing es mas rapido porque maneja menos memoria", "solo se cumple 1e-6 si el limitador es suave", "el error esta en los modos que el esquema disipa" | Ninguna estaba medida: las dos primeras son hipotesis; la tercera es falsa tal como esta escrita (van Leer y minmod cumplen 1e-6 en el estado suave); la cuarta contradice el propio dato de `mode_sensitivity` (factor 8-34 de un efecto de 2300) | Preguntando por la medida que respalda cada frase | En la seccion de coste del notebook ya no se afirma ninguna causa sin medida. El resto de frases (limitador, disipacion, condicionamiento "al refinar") sigue pendiente de corregir |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -44,21 +47,44 @@
 | gas en reposo + pulso | 1.61e-09 | 9.24e-03 | 1.64e-03 |
 
 ### Coste del gradiente (`results/cost.json`, n=64, van Albada, split)
-Tiempo de ejecucion (mediana de 3, sin compilacion) y memoria pico por encima
-de la base del proceso (1239 MB):
+Medida corregida (VmHWM, 2026-12-02 por la noche, equipo enchufado). La tabla
+anterior, basada en `ru_maxrss`, era erronea en la memoria y se ha retirado.
+Tiempo: mediana de 3 llamadas ya compiladas. Memoria en MB: "pico" es el del
+proceso entero (incluye compilar); "anadida" es lo que crece la memoria
+residente durante una llamada ya compilada.
 
-| Pasos | Simulacion (s) | grad (s) | grad + ckpt (s) | grad / sim | ckpt / sim | Mem. grad (MB) | Mem. ckpt (MB) |
-|---|---|---|---|---|---|---|---|
-| 32 | 0.0267 | 0.287 | 0.264 | 10.7 | 9.9 | +0 | +0 |
-| 64 | 0.0537 | 0.566 | 0.535 | 10.5 | 10.0 | +520 | +0 |
-| 128 | 0.1071 | 1.123 | 1.015 | 10.5 | 9.5 | +1786 | +0 |
-| 256 | 0.2120 | 2.294 | 2.175 | 10.8 | 10.3 | +4294 | +0 |
+| Pasos | Sim. (s) | grad (s) | ckpt (s) | grad/sim | ckpt/sim | Pico sim | Pico grad | Pico ckpt | Anadida grad | Anadida ckpt |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 32 | 0.0295 | 0.311 | 0.283 | 10.6 | 9.6 | 335 | 1143 | 849 | 642 | 131 |
+| 64 | 0.0558 | 0.620 | 0.604 | 11.1 | 10.8 | 330 | 1761 | 728 | 1272 | 174 |
+| 128 | 0.1114 | 1.366 | 1.099 | 12.3 | 9.9 | 334 | 3039 | 961 | 2526 | 230 |
+| 256 | 0.2164 | 2.565 | 2.143 | 11.9 | 9.9 | 334 | 5550 | 900 | 5037 | 330 |
+| 512 | 0.4381 | -- | 4.467 | -- | 10.2 | 334 | -- | 1215 | -- | 465 |
+| 1024 | 0.9061 | -- | 9.335 | -- | 10.3 | 333 | -- | 1216 | -- | 640 |
+| 2048 | 1.7335 | -- | 18.088 | -- | 10.4 | 331 | -- | 1635 | -- | 894 |
 
-- "+0" significa que no se supera el pico base de 1239 MB, no que el consumo
-  sea nulo: la medida (ru_maxrss) no resuelve por debajo de ese umbral. Por
-  eso el gradiente sin checkpointing tampoco se ve con 32 pasos.
-- Compilacion: 1.2 s la simulacion, 10.4-10.6 s el gradiente, 11.4-15.3 s el
-  gradiente con checkpointing.
+- Memoria antes de compilar (importar JAX y preparar el estado): 273-275 MB en
+  los 18 procesos (ya no es la del padre).
+- Gradiente normal: la memoria anadida crece linealmente, 19.7-20.1 MB por paso
+  (exponente ajustado 0.99). No se mide por encima de 256 pasos (no cabria).
+- Con checkpointing la memoria anadida crece como la raiz del numero de pasos:
+  exponente ajustado 0.47 entre 32 y 2048 pasos. Equivale a 19.9-21.8 MB por
+  cada paso del tramo interior (6, 8, 11, 16, 23, 32 y 45 pasos), es decir, a
+  guardar los intermedios de un solo tramo.
+- El pico total con checkpointing no es monotono (849, 728, 961, 900, 1215,
+  1216, 1635): la memoria residente tras compilar es ~160 MB mayor cuando el
+  reparto en tramos deja resto (32, 128, 512 y 2048 pasos). La causa de esa
+  diferencia no se ha medido. El exponente del pico menos la base es 0.22.
+- Memoria reproducible: cuatro barridos (dos con bateria, uno mixto y este)
+  dan los mismos valores con diferencias de pocas decenas de MB.
+- Tiempos: gradiente 10.6-12.3 simulaciones; con checkpointing 9.6-10.8. La
+  mediana con checkpointing es un 3-20 % menor en las cuatro configuraciones
+  comparables, pero las repeticiones se solapan en tres de las cuatro (el
+  gradiente normal tiene un rango del 14-15 % entre repeticiones): los datos
+  respaldan "no es mas lento", no un porcentaje. En el barrido de la tarde
+  (10.5-10.8 y 5-10 %, sin solape) la dispersion era menor.
+- Con bateria: tiempos del gradiente hasta un 60 % mayores y dispersos; la
+  simulacion directa apenas cambiaba.
 
 ### Paso 4, problema A (`results/opt_params.json`, `results/opt_multistart.json`)
 Malla 32 x 32, T = 0.2 (62 pasos, CFL final 0.28), split, Adam lr = 0.02, 400 iteraciones.
@@ -135,3 +161,13 @@ converge igual que van Albada. No cumplida: la del gradiente con van Leer
   el historial de parametros.
 - La ejecucion con `QUICK = False` se hizo antes de los ultimos retoques de
   texto (solo celdas de texto); el codigo de las celdas no cambio despues.
+
+### Figuras y `run_all.py` (2026-12-02, noche)
+- `run_all.py` separa calculo y dibujo: `python run_all.py <parte>` y
+  `--solo-figuras`. `convergence.png` incluye van Albada (ordenes entre 64 y
+  128: van Albada 2.09, van Leer 1.91, minmod 1.83); tildes en titulos y ejes;
+  una etiqueta por valor medido en los ejes x logaritmicos.
+- Recalculado esta noche: sod, convergence, pulse, gradcheck (numeros
+  identicos a los anteriores) y cost. `opt_params` y `opt_field*` solo se han
+  redibujado desde sus JSON. `python run_all.py` entero sigue sin ejecutarse de
+  una vez desde que se anadio el paso 4.
