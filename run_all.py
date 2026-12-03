@@ -267,6 +267,37 @@ def plot_gradcheck_limiters():
     pass  # sin figura: es una tabla
 
 
+def compute_gradcheck_eps():
+    """Van Albada con el gas en reposo: error del gradiente completo frente a
+    h para tres valores de eps (1e-6, 1e-8 = el del codigo, 1e-10). Comprueba
+    que el fallo en h = 1e-6 es truncamiento O(h^2) con constante ~ 1 / eps y
+    no un cambio de rama. Solo mide: registra limitadores temporales con otro
+    eps, sin tocar el del solver."""
+    from dcfd import euler
+    from dcfd.gradcheck import build_problem, full_gradient_table
+
+    hs = [float(h) for h in 10.0 ** np.arange(-4.0, -7.25, -0.5)]
+    out = dict(n=GRAD_N, t_end=GRAD_T, scheme="split", state="rest", hs=hs, eps={})
+    for eps in (1e-6, 1e-8, 1e-10):
+        name = f"vanalbada_eps{eps:.0e}"
+        euler.LIMITERS[name] = lambda a, b, eps=eps: euler.vanalbada(a, b, eps=eps)
+        try:
+            loss, U0 = build_problem("rest", GRAD_N, GRAD_T, name, scheme="split")
+            g, rows = full_gradient_table(loss, U0, hs=hs)
+        finally:
+            del euler.LIMITERS[name]
+        errs = [r["error"] for r in rows]
+        slopes = [float(np.log(errs[i - 1] / errs[i]) / np.log(hs[i - 1] / hs[i]))
+                  for i in range(1, len(hs))]
+        out["eps"][f"{eps:.0e}"] = dict(norm=float(np.linalg.norm(g)), table=rows,
+                                         slopes=slopes)
+    _dump("gradcheck_eps.json", out)
+
+
+def plot_gradcheck_eps():
+    pass  # sin figura: es una tabla
+
+
 LONG_N, LONG_TIMES = 32, (0.25, 0.5, 0.75)
 
 
@@ -620,6 +651,7 @@ PARTS = {
     "pulse": (compute_pulse, plot_pulse),
     "gradcheck": (compute_gradcheck, plot_gradcheck),
     "gradcheck_limiters": (compute_gradcheck_limiters, plot_gradcheck_limiters),
+    "gradcheck_eps": (compute_gradcheck_eps, plot_gradcheck_eps),
     "gradcheck_long": (compute_gradcheck_long, plot_gradcheck_long),
     "cost": (compute_cost, plot_cost),
     "opt_params": (compute_opt_params, plot_opt_params),

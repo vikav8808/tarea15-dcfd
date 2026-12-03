@@ -30,6 +30,8 @@
 | 2026-12-03 | Prediccion antes de medir: "los problemas A y B cumplen < 1e-6 en los tres h" | Prediccion de Claude | Fallo en B: la derivada direccional del test (16 x 16, direccion aleatoria) da 7.0e-8, 2.6e-7 y 1.01e-6 en h = 1e-6, 3.16e-7 y 1e-7. A si cumple (<= 5.9e-9 a 16 x 16; <= 3.5e-9 a 32 x 32 con los dos limitadores) | Midiendo antes de cambiar el test | Medido: es redondeo. La direccion del test solo ve el 0.6 % del gradiente (derivada 8.5e-3 frente a norma 1.32), el suelo eps L / (h \|derivada\|) vale 3e-7 en h = 1e-7 y el error cambia de signo y tamano de forma erratica entre h vecinos (-5.0e-7, +1.0e-6, -1.1e-6, +6.8e-7). En la direccion del gradiente el error es <= 1.7e-9 en todo el intervalo. Cambio de criterio aprobado por la autora (2026-12-03): `test_b_gradient_matches_finite_differences` exigia < 1e-6 en el MEJOR de tres h con una direccion aleatoria; ahora exige, en todos los h de 1e-5 a 1e-7, < 1e-6 a lo largo del gradiente y < 1e-5 en la direccion aleatoria (el mismo convenio que en `test_gradient.py`). La justificacion es la medida anterior: esa direccion solo ve el 0.6 % del gradiente |
 | 2026-12-03 | Predicciones antes de medir el gradiente COMPLETO con los tres limitadores (suave y reposo, h = 1e-6, 3.16e-7, 1e-7) | Predicciones de Claude: (a) suave: van Albada cumple, van Leer cumple con menos margen, minmod falla en algun h; (b) reposo: van Albada cumple, van Leer y minmod entre 1e-3 y 1e-1 | Fallan tres: van Leer en el estado suave NO cumple en h = 1e-6 (4.3e-5; si en 3.16e-7 y 1e-7); van Albada en reposo NO cumple en h = 1e-6 (1.62e-6; si en los otros dos, 1.7e-7); van Leer en reposo queda en 0.17-0.21, por encima del intervalo predicho. Aciertos: van Albada suave, minmod suave (falla en 1e-6 y 3.16e-7, cumple en 1e-7) y minmod en reposo (0.06-0.08) | `results/gradcheck_limiters.json` | Ninguno en el codigo. Los textos del notebook sobre el limitador se reescribiran con esta tabla. La causa del 1.62e-6 de van Albada en reposo no se ha medido: ahi el error NO esta concentrado (las 20 peores incognitas llevan el 31 % del error al cuadrado, frente al 100 % en el estado suave) |
 | 2026-12-03 | Predicciones antes de medir el caso largo (32 x 32, cientos de pasos) | Predicciones de Claude: (a) gradiente con y sin checkpointing iguales a mejor que 1e-10; (b) la derivada direccional cumple 1e-6 en h = 3.16e-7 y 1e-7; (c) en h = 1e-6 se cruzan "decenas de veces" mas ramas que en el caso corto | (a) cumplida: son identicos bit a bit. (b) falla en la direccion aleatoria: 1.5e-6 en h = 1e-7 (T = 0.25) y 2.2e-6 en h = 3.16e-7 (T = 0.75); en la direccion del gradiente si (<= 2.2e-8). (c) mal planteada y falsa: comparaba un recuento por incognita con uno por direccion; a lo largo de una direccion se cruzan 1-3 ramas en h = 1e-6 y 16-23 en h = 1e-5, con 3 a 9 millones de indicadores | `results/gradcheck_long.json` | Ninguno en el codigo; la cota de las direcciones aleatorias sigue siendo 1e-5 (peor valor medido 2.2e-6). Otro dato contra lo previsto en el plan: a T = 0.75 el estado ya no es suave (el salto maximo entre celdas se divide por 1.4 al doblar la malla, no por 2), asi que ese caso queda como "con frente", no como verificacion en regimen suave |
+| 2026-12-03 | Texto del notebook "el gradiente solo cumple 1e-6 si el limitador es suave" y su revision | La frase original de Claude; la revision externa la dio por falsa ("van Leer da 2.0e-9 y minmod 2.1e-8 en el estado suave") | Las dos cosas se apoyaban en cifras con el mejor h de una derivada direccional. Con el gradiente completo y h fijados (tabla de `gradcheck_limiters.json`) la frase no es falsa sino imprecisa: en el estado suave los tres limitadores coinciden con diferencias finitas en h = 1e-7 (8.5e-8 a 8.9e-8), pero solo van Albada cumple en toda la ventana (van Leer falla en h = 1e-6, minmod en 1e-6 y 3.16e-7); en reposo van Leer y minmod no convergen a ningun h | Al medir el punto 1.6 | El texto se reescribira en la fase 5 con esa tabla |
+| 2026-12-03 | Van Albada en reposo no cumple en h = 1e-6 (1.62e-6): hipotesis de la autora y prediccion de Claude antes de medir | Hipotesis: no es una rama sino truncamiento O(h^2) con constante grande por eps (derivadas terceras ~ 1 / eps). Prediccion: pendiente 2.0 +- 0.1 entre h = 1e-6 y 1e-5, aplanandose hacia 1e-4; error proporcional a 1 / eps (x100 al dividir eps por 100); error no concentrado | Confirmada casi entera. Pendientes con eps = 1e-8: 2.00, 2.00, 1.97 entre 3.16e-7 y 1e-5, y 1.77 entre 3.16e-5 y 1e-4. Error no concentrado (las 20 peores incognitas llevan el 27-46 %). Desviacion: al dividir eps por 100 el error se multiplica por 79-89, no por 100 (no se ha medido por que) | `results/gradcheck_eps.json` (eps = 1e-6, 1e-8, 1e-10; h de 1e-4 a 1e-7) | Ninguno: eps no se cambia. Consecuencia para el informe: eps es un compromiso (cuanto menor, mas se parece a un limitador con pico y mayor es el error de las diferencias finitas a h dado) |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -107,6 +109,27 @@ Split, n=16, t=0.1. Error ||g_AD - g_DF|| / ||g_AD|| en h = 1e-6, 3.16e-7 y
 - Gas en reposo: van Leer y minmod no bajan de 6e-2 en ningun h, y el fallo es
   general (solo el 4 % y el 2 % de las incognitas tienen error propio < 1e-6).
   Van Albada cumple en dos de los tres h.
+
+### Van Albada en reposo frente a eps (`results/gradcheck_eps.json`)
+Gradiente completo, gas en reposo + pulso, split, n=16. Error en funcion de h:
+
+| h | eps = 1e-6 | eps = 1e-8 (el del codigo) | eps = 1e-10 |
+|---|---|---|---|
+| 1e-4 | 1.80e-4 | 1.20e-2 | 7.28e-2 |
+| 3.16e-5 | 1.82e-5 | 1.56e-3 | 3.89e-2 |
+| 1e-5 | 1.95e-6 | 1.61e-4 | 1.07e-2 |
+| 3.16e-6 | 2.05e-7 | 1.62e-5 | 1.39e-3 |
+| 1e-6 | 3.39e-8 | 1.62e-6 | 1.44e-4 |
+| 3.16e-7 | 5.72e-8 | 1.71e-7 | 1.44e-5 |
+| 1e-7 | 1.84e-7 | 1.75e-7 | 1.46e-6 |
+
+- Donde no manda el redondeo, la pendiente en log-log es 2 (1.94-2.00) hasta
+  h ~ sqrt(eps) / 10 y se aplana por encima (1.77 con eps = 1e-8 entre 3.16e-5
+  y 1e-4; 0.55 con eps = 1e-10).
+- A h fijo, dividir eps por 100 multiplica el error por 79-89 (casi 1 / eps).
+- No es un cambio de rama: es truncamiento de la diferencia centrada, con una
+  derivada tercera del limitador del orden de 1 / eps cerca de pendientes nulas.
+  Con eps = 1e-10 el gradiente en reposo no cumpliria 1e-6 en ningun h medido.
 
 ### Caso largo (`results/gradcheck_long.json`, 32 x 32, van Albada, split)
 Estado suave con tres tiempos finales. "Cociente" es el del salto maximo entre
