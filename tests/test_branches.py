@@ -38,3 +38,22 @@ def test_branch_distance_is_where_the_indicator_changes_sign():
     val = lambda f: float(branches.simulate_with_indicators(
         U0 + f * s * jnp.asarray(e), dt, nsteps, d, d)[1][w])
     assert np.isfinite(s) and val(0.5) * val(1.5) < 0.0
+
+
+def test_branches_along_a_direction():
+    """A lo largo de una direccion: entre 0.5 s y 1.5 s (s = distancia al
+    cambio de rama mas cercano) algun indicador cambia de signo, y antes de
+    0.5 s ninguno."""
+    from dcfd.gradcheck import random_direction
+
+    U0, d, dt, nsteps = _setup()
+    v = random_direction(U0.shape, 0)
+    dist = branches.branches_along(U0, v, dt, nsteps, d, d)
+    s = dist[0]
+    sign = lambda f: np.sign(np.asarray(branches.simulate_with_indicators(
+        U0 + f * v, dt, nsteps, d, d)[1]))
+    assert np.all(dist[:-1] <= dist[1:]) and s > 0.0
+    # el indicador mas cercano puede cambiar hacia +s o hacia -s
+    changed = lambda a, b: int((sign(a) != sign(b)).sum())
+    assert changed(0.5 * s, 1.5 * s) + changed(-0.5 * s, -1.5 * s) >= 1
+    assert changed(-0.5 * s, 0.5 * s) == 0

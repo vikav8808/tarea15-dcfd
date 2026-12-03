@@ -97,3 +97,17 @@ def test_tvd_limiter_is_not_differentiable_at_rest(seed):
     assert kink_ratio(loss_vl, U0, v, 1e-6) > 1e-2
     r5, r6 = kink_ratio(loss_va, U0, v, 1e-5), kink_ratio(loss_va, U0, v, 1e-6)
     assert r6 < 1e-3 and r6 < 0.2 * r5
+
+
+def test_long_run_directional_derivative_with_checkpointing():
+    """Caso largo reducido (16 x 16, t = 0.5, ~100 pasos) derivando con
+    checkpointing: direccion del gradiente < 1e-6 y direccion aleatoria < 1e-5
+    en TODOS los h de H_INTERVAL. El caso completo (32 x 32, hasta 287 pasos)
+    esta en results/gradcheck_long.json."""
+    loss, U0 = build_problem("smooth", N, 0.5, "vanalbada", checkpoint=True)
+    g = np.asarray(jax.grad(loss)(U0))
+    along = directional_errors(loss, U0, jnp.asarray(g / np.linalg.norm(g)), hs=H_INTERVAL)
+    rand = directional_errors(loss, U0, random_direction(U0.shape, 0), hs=H_INTERVAL)
+    print("gradiente:", along[:, 1], "aleatoria:", rand[:, 1])
+    assert along[:, 1].max() < 1e-6, along
+    assert rand[:, 1].max() < 1e-5, rand

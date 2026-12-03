@@ -112,3 +112,16 @@ def branch_distances(U0, dt, nsteps, dx, dy, limiter="vanalbada", scheme="split"
         dist[a:a + batch] = flat[np.arange(len(k)), k]
         where[a:a + batch] = np.stack(np.unravel_index(k, I0.shape), axis=1)
     return dist.reshape(U0.shape), where.reshape(U0.shape + (5,))
+
+
+def branches_along(U0, v, dt, nsteps, dx, dy, limiter="vanalbada", scheme="split"):
+    """Distancias |s| (ordenadas de menor a mayor) a las que cambia de signo
+    cada indicador en U0 + s v, estimadas linealmente con jax.jvp. El numero de
+    cambios de rama que cruza una diferencia centrada de paso h a lo largo de
+    v es np.searchsorted(dist, h)."""
+    run = lambda U: simulate_with_indicators(U, dt, nsteps, dx, dy, limiter, scheme)[1]
+    I0, dI = jax.jit(lambda U, w: jax.jvp(run, (U,), (w,)))(U0, v)
+    I0, dI = np.asarray(I0).ravel(), np.asarray(dI).ravel()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s = np.abs(I0 / dI)
+    return np.sort(s[np.isfinite(s)])

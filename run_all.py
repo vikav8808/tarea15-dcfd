@@ -267,6 +267,74 @@ def plot_gradcheck_limiters():
     pass  # sin figura: es una tabla
 
 
+LONG_N, LONG_TIMES = 32, (0.25, 0.5, 0.75)
+
+
+def _neighbor_jump(U, k):
+    """Mayor salto de la primitiva k entre celdas vecinas, dividido por su rango."""
+    from dcfd.euler import cons_to_prim
+
+    f = np.asarray(cons_to_prim(U))[k]
+    return float(max(np.abs(f - np.roll(f, 1, 0)).max(), np.abs(f - np.roll(f, 1, 1)).max())
+                 / (f.max() - f.min()))
+
+
+def compute_gradcheck_long():
+    """Caso largo: derivada direccional a 32 x 32 con ~100-300 pasos, con y sin
+    checkpointing, en todos los h de H_INTERVAL, y numero de cambios de rama de
+    HLLC que cruza cada diferencia finita. Antes se mide si el estado sigue
+    siendo suave: cociente del salto maximo entre celdas vecinas al pasar de
+    n a 2n (2 si el campo esta resuelto; hacia 1 si se ha formado un frente)."""
+    import jax
+    import jax.numpy as jnp
+    from dcfd import branches
+    from dcfd.gradcheck import H_INTERVAL, build_problem, fd_central, random_direction
+
+    out = dict(n=LONG_N, limiter="vanalbada", scheme="split", hs=list(H_INTERVAL), cases=[])
+    for t_end in LONG_TIMES:
+        smooth = {}
+        for n in (LONG_N, 2 * LONG_N):
+            U0, d = cases.smooth_state(n)
+            dt, nsteps = time_grid(U0, t_end, d, d, cfl=0.3)
+            U = simulate_jit(U0, dt, nsteps, d, d, limiter="vanalbada", scheme="split")
+            smooth[n] = dict(rho=_neighbor_jump(U, 0), p=_neighbor_jump(U, 3), nsteps=nsteps,
+                             cfl_final=float(cfl_number(U, dt, d, d)))
+        loss, U0 = build_problem("smooth", LONG_N, t_end, "vanalbada", scheme="split")
+        loss_ck, _ = build_problem("smooth", LONG_N, t_end, "vanalbada", scheme="split",
+                                   checkpoint=True)
+        g = np.asarray(jax.grad(loss)(U0))
+        g_ck = np.asarray(jax.grad(loss_ck)(U0))
+        d = 1.0 / LONG_N
+        dt, nsteps = time_grid(U0, t_end, d, d, cfl=0.3)
+        case = dict(
+            t_end=t_end, nsteps=nsteps, cfl_final=smooth[LONG_N]["cfl_final"],
+            jump_rho=smooth[LONG_N]["rho"], jump_p=smooth[LONG_N]["p"],
+            jump_ratio_rho=smooth[LONG_N]["rho"] / smooth[2 * LONG_N]["rho"],
+            jump_ratio_p=smooth[LONG_N]["p"] / smooth[2 * LONG_N]["p"],
+            grad_norm=float(np.linalg.norm(g)),
+            checkpoint_vs_plain=float(np.abs(g_ck - g).max() / np.abs(g).max()),
+            directions={})
+        for name, v in (("gradient", jnp.asarray(g / np.linalg.norm(g))),
+                        ("random", random_direction(U0.shape, 0))):
+            ad = float(np.vdot(g, np.asarray(v)))
+            ad_ck = float(np.vdot(g_ck, np.asarray(v)))
+            dist = branches.branches_along(U0, v, dt, nsteps, d, d)
+            rows = []
+            for h in H_INTERVAL:
+                fd = fd_central(loss, U0, v, h)
+                rows.append(dict(h=h, error=abs(fd - ad) / abs(ad),
+                                 error_checkpoint=abs(fd - ad_ck) / abs(ad_ck),
+                                 branches_crossed=int(np.searchsorted(dist, h))))
+            case["directions"][name] = dict(ad=ad, n_indicators=int(dist.size),
+                                            nearest_branch=float(dist[0]), table=rows)
+        out["cases"].append(case)
+    _dump("gradcheck_long.json", out)
+
+
+def plot_gradcheck_long():
+    pass  # sin figura: es una tabla
+
+
 # ---------------------------------------------------------------------- coste
 COST_N = 64
 COST_STEPS = (32, 64, 128, 256)          # los tres modos
@@ -552,6 +620,7 @@ PARTS = {
     "pulse": (compute_pulse, plot_pulse),
     "gradcheck": (compute_gradcheck, plot_gradcheck),
     "gradcheck_limiters": (compute_gradcheck_limiters, plot_gradcheck_limiters),
+    "gradcheck_long": (compute_gradcheck_long, plot_gradcheck_long),
     "cost": (compute_cost, plot_cost),
     "opt_params": (compute_opt_params, plot_opt_params),
     "opt_field": (compute_opt_field, plot_opt_field),

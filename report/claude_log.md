@@ -29,6 +29,7 @@
 | 2026-12-03 | Regla de la autora para el h del requisito: "h menor que la distancia medida a la rama mas cercana" | Claude la aplico y propuso h = 3.16e-8 | Error de la autora: la regla no es aplicable. La rama mas cercana esta a 7.7e-8 (split), y por debajo de ~1e-7 domina el redondeo (el error crece como 1 / h: 8.5e-8, 2.7e-7, 5.7e-7, 8.2e-7 para h = 1e-7, 3.16e-8, 1.49e-8, 1e-8). Ademas la distancia minima depende del estado y de la malla | Tabla por h hasta 3.16e-9 | Regla retirada. Requisito: gradiente completo < 1e-6 en h = 1e-6, 3.16e-7 y 1e-7 (split y unsplit). Estos h se eligieron DESPUES de ver los datos; la razon es la estructura medida (ramas por encima de ~1e-6, redondeo por debajo de ~1e-7). 3.16e-8 y sqrt(eps) quedan solo en la tabla |
 | 2026-12-03 | Prediccion antes de medir: "los problemas A y B cumplen < 1e-6 en los tres h" | Prediccion de Claude | Fallo en B: la derivada direccional del test (16 x 16, direccion aleatoria) da 7.0e-8, 2.6e-7 y 1.01e-6 en h = 1e-6, 3.16e-7 y 1e-7. A si cumple (<= 5.9e-9 a 16 x 16; <= 3.5e-9 a 32 x 32 con los dos limitadores) | Midiendo antes de cambiar el test | Medido: es redondeo. La direccion del test solo ve el 0.6 % del gradiente (derivada 8.5e-3 frente a norma 1.32), el suelo eps L / (h \|derivada\|) vale 3e-7 en h = 1e-7 y el error cambia de signo y tamano de forma erratica entre h vecinos (-5.0e-7, +1.0e-6, -1.1e-6, +6.8e-7). En la direccion del gradiente el error es <= 1.7e-9 en todo el intervalo. El test de B queda sin cambiar hasta que la autora decida |
 | 2026-12-03 | Predicciones antes de medir el gradiente COMPLETO con los tres limitadores (suave y reposo, h = 1e-6, 3.16e-7, 1e-7) | Predicciones de Claude: (a) suave: van Albada cumple, van Leer cumple con menos margen, minmod falla en algun h; (b) reposo: van Albada cumple, van Leer y minmod entre 1e-3 y 1e-1 | Fallan tres: van Leer en el estado suave NO cumple en h = 1e-6 (4.3e-5; si en 3.16e-7 y 1e-7); van Albada en reposo NO cumple en h = 1e-6 (1.62e-6; si en los otros dos, 1.7e-7); van Leer en reposo queda en 0.17-0.21, por encima del intervalo predicho. Aciertos: van Albada suave, minmod suave (falla en 1e-6 y 3.16e-7, cumple en 1e-7) y minmod en reposo (0.06-0.08) | `results/gradcheck_limiters.json` | Ninguno en el codigo. Los textos del notebook sobre el limitador se reescribiran con esta tabla. La causa del 1.62e-6 de van Albada en reposo no se ha medido: ahi el error NO esta concentrado (las 20 peores incognitas llevan el 31 % del error al cuadrado, frente al 100 % en el estado suave) |
+| 2026-12-03 | Predicciones antes de medir el caso largo (32 x 32, cientos de pasos) | Predicciones de Claude: (a) gradiente con y sin checkpointing iguales a mejor que 1e-10; (b) la derivada direccional cumple 1e-6 en h = 3.16e-7 y 1e-7; (c) en h = 1e-6 se cruzan "decenas de veces" mas ramas que en el caso corto | (a) cumplida: son identicos bit a bit. (b) falla en la direccion aleatoria: 1.5e-6 en h = 1e-7 (T = 0.25) y 2.2e-6 en h = 3.16e-7 (T = 0.75); en la direccion del gradiente si (<= 2.2e-8). (c) mal planteada y falsa: comparaba un recuento por incognita con uno por direccion; a lo largo de una direccion se cruzan 1-3 ramas en h = 1e-6 y 16-23 en h = 1e-5, con 3 a 9 millones de indicadores | `results/gradcheck_long.json` | Ninguno en el codigo; la cota de las direcciones aleatorias sigue siendo 1e-5 (peor valor medido 2.2e-6). Otro dato contra lo previsto en el plan: a T = 0.75 el estado ya no es suave (el salto maximo entre celdas se divide por 1.4 al doblar la malla, no por 2), asi que ese caso queda como "con frente", no como verificacion en regimen suave |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -106,6 +107,28 @@ Split, n=16, t=0.1. Error ||g_AD - g_DF|| / ||g_AD|| en h = 1e-6, 3.16e-7 y
 - Gas en reposo: van Leer y minmod no bajan de 6e-2 en ningun h, y el fallo es
   general (solo el 4 % y el 2 % de las incognitas tienen error propio < 1e-6).
   Van Albada cumple en dos de los tres h.
+
+### Caso largo (`results/gradcheck_long.json`, 32 x 32, van Albada, split)
+Estado suave con tres tiempos finales. "Cociente" es el del salto maximo entre
+celdas vecinas al pasar de 32 a 64 celdas: 2 si el campo esta resuelto, hacia
+1 si se ha formado un frente. Error de la derivada direccional en h = 1e-5,
+3.16e-6, 1e-6, 3.16e-7 y 1e-7; entre parentesis, ramas de HLLC cruzadas.
+
+| T | Pasos | Cociente rho / p | Direccion del gradiente | Direccion aleatoria (semilla 0) |
+|---|---|---|---|---|
+| 0.25 | 96 | 1.97 / 1.87 | 3.8e-11 (3), 4.1e-10 (1), 5.8e-10 (1), 2.7e-9 (1), 3.0e-9 (1) | 8.5e-8 (23), 4.3e-8 (4), 6.7e-8 (2), 1.6e-7 (1), 1.5e-6 (1) |
+| 0.50 | 191 | 1.96 / 1.63 | 2.1e-10 (7), 4.9e-11 (3), 4.9e-10 (1), 2.0e-9 (0), 2.2e-8 (0) | 2.3e-8 (21), 2.0e-8 (5), 6.9e-8 (2), 8.7e-8 (1), 8.2e-8 (1) |
+| 0.75 | 287 | 1.40 / 1.38 | 7.6e-10 (13), 2.7e-10 (4), 6.1e-10 (2), 7.5e-9 (0), 9.7e-9 (0) | 3.0e-8 (16), 2.8e-7 (5), 3.9e-7 (3), 2.2e-6 (1), 7.4e-7 (0) |
+
+- El gradiente con checkpointing es identico bit a bit al normal en los tres
+  casos (diferencia maxima 0), y por tanto los errores son los mismos.
+- Direccion del gradiente: < 1e-6 en todo el intervalo en los tres casos (peor
+  valor 2.2e-8). Direccion aleatoria: < 1e-5 en todo el intervalo (peor valor
+  2.2e-6); no cumple 1e-6 en dos de los quince puntos.
+- T = 0.75 (el previsto) ya no es suave: cociente 1.4. T = 0.25 esta resuelto;
+  en T = 0.5 la presion empieza a empinarse (1.63). CFL final 0.29-0.30.
+- Con 3.0, 6.1 y 9.1 millones de indicadores, una diferencia finita a lo largo
+  de una direccion cruza muy pocas ramas: 0-3 en h <= 1e-6.
 
 ### Coste del gradiente (`results/cost.json`, n=64, van Albada, split)
 Medida corregida (VmHWM, 2026-12-02 por la noche, equipo enchufado). La tabla
