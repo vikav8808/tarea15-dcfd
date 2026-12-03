@@ -241,6 +241,32 @@ def plot_gradcheck():
     _save(fig, "gradcheck.png")
 
 
+def compute_gradcheck_limiters():
+    """Gradiente COMPLETO (no direccional) frente a diferencias finitas con los
+    tres limitadores en los dos estados (suave y gas en reposo + pulso), split,
+    en los h del requisito y en eps^(1/3). Solo mide: el requisito de la tarea
+    se exige con van Albada en el estado suave (compute_gradcheck)."""
+    from dcfd.gradcheck import H_CUBE, H_REQUIREMENT, build_problem, full_gradient_table
+
+    out = dict(n=GRAD_N, t_end=GRAD_T, scheme="split", h_requirement=list(H_REQUIREMENT),
+               h_cube=H_CUBE, states={})
+    for state in ("smooth", "rest"):
+        out["states"][state] = {}
+        for lim in ("vanalbada", "vanleer", "minmod"):
+            loss, U0 = build_problem(state, GRAD_N, GRAD_T, lim, scheme="split")
+            g, rows = full_gradient_table(loss, U0, hs=H_REQUIREMENT + (H_CUBE,))
+            errs = [r["error"] for r in rows[:len(H_REQUIREMENT)]]
+            out["states"][state][lim] = dict(
+                norm=float(np.linalg.norm(g)), table=rows, requirement_errors=errs,
+                requirement_max=max(errs), meets_requirement=bool(max(errs) < 1e-6),
+                error_at_cube=rows[-1]["error"])
+    _dump("gradcheck_limiters.json", out)
+
+
+def plot_gradcheck_limiters():
+    pass  # sin figura: es una tabla
+
+
 # ---------------------------------------------------------------------- coste
 COST_N = 64
 COST_STEPS = (32, 64, 128, 256)          # los tres modos
@@ -525,6 +551,7 @@ PARTS = {
     "convergence": (compute_convergence, plot_convergence),
     "pulse": (compute_pulse, plot_pulse),
     "gradcheck": (compute_gradcheck, plot_gradcheck),
+    "gradcheck_limiters": (compute_gradcheck_limiters, plot_gradcheck_limiters),
     "cost": (compute_cost, plot_cost),
     "opt_params": (compute_opt_params, plot_opt_params),
     "opt_field": (compute_opt_field, plot_opt_field),

@@ -28,6 +28,7 @@
 | 2026-12-03 | Fijar de antemano el h de la verificacion | Claude propuso h = eps^(1/3) ~ 6.1e-6, "optimo de la diferencia centrada" | El criterio supone error de truncamiento O(h^2), que este esquema no tiene (y este log ya decia el 2026-12-02 que es derivable solo a trozos). Con ese h el gradiente completo NO cumple el requisito: 2.02e-6 (split) y 1.89e-6 (unsplit) | Al calcular la tabla por h antes de tocar los tests | Se conserva el dato en la tabla y en `test_full_gradient_at_cube_root_eps_fails_in_a_few_components`. Medido con `dcfd.branches`: en ese h el 99.98 % (split) y el 100.00 % (unsplit) del error al cuadrado esta en las 80 y 47 incognitas (de 1024) que tienen un cambio de rama del min/max de las velocidades de Davis a menos de h; mediana del error del resto, 5e-11 de la norma del gradiente |
 | 2026-12-03 | Regla de la autora para el h del requisito: "h menor que la distancia medida a la rama mas cercana" | Claude la aplico y propuso h = 3.16e-8 | Error de la autora: la regla no es aplicable. La rama mas cercana esta a 7.7e-8 (split), y por debajo de ~1e-7 domina el redondeo (el error crece como 1 / h: 8.5e-8, 2.7e-7, 5.7e-7, 8.2e-7 para h = 1e-7, 3.16e-8, 1.49e-8, 1e-8). Ademas la distancia minima depende del estado y de la malla | Tabla por h hasta 3.16e-9 | Regla retirada. Requisito: gradiente completo < 1e-6 en h = 1e-6, 3.16e-7 y 1e-7 (split y unsplit). Estos h se eligieron DESPUES de ver los datos; la razon es la estructura medida (ramas por encima de ~1e-6, redondeo por debajo de ~1e-7). 3.16e-8 y sqrt(eps) quedan solo en la tabla |
 | 2026-12-03 | Prediccion antes de medir: "los problemas A y B cumplen < 1e-6 en los tres h" | Prediccion de Claude | Fallo en B: la derivada direccional del test (16 x 16, direccion aleatoria) da 7.0e-8, 2.6e-7 y 1.01e-6 en h = 1e-6, 3.16e-7 y 1e-7. A si cumple (<= 5.9e-9 a 16 x 16; <= 3.5e-9 a 32 x 32 con los dos limitadores) | Midiendo antes de cambiar el test | Medido: es redondeo. La direccion del test solo ve el 0.6 % del gradiente (derivada 8.5e-3 frente a norma 1.32), el suelo eps L / (h \|derivada\|) vale 3e-7 en h = 1e-7 y el error cambia de signo y tamano de forma erratica entre h vecinos (-5.0e-7, +1.0e-6, -1.1e-6, +6.8e-7). En la direccion del gradiente el error es <= 1.7e-9 en todo el intervalo. El test de B queda sin cambiar hasta que la autora decida |
+| 2026-12-03 | Predicciones antes de medir el gradiente COMPLETO con los tres limitadores (suave y reposo, h = 1e-6, 3.16e-7, 1e-7) | Predicciones de Claude: (a) suave: van Albada cumple, van Leer cumple con menos margen, minmod falla en algun h; (b) reposo: van Albada cumple, van Leer y minmod entre 1e-3 y 1e-1 | Fallan tres: van Leer en el estado suave NO cumple en h = 1e-6 (4.3e-5; si en 3.16e-7 y 1e-7); van Albada en reposo NO cumple en h = 1e-6 (1.62e-6; si en los otros dos, 1.7e-7); van Leer en reposo queda en 0.17-0.21, por encima del intervalo predicho. Aciertos: van Albada suave, minmod suave (falla en 1e-6 y 3.16e-7, cumple en 1e-7) y minmod en reposo (0.06-0.08) | `results/gradcheck_limiters.json` | Ninguno en el codigo. Los textos del notebook sobre el limitador se reescribiran con esta tabla. La causa del 1.62e-6 de van Albada en reposo no se ha medido: ahi el error NO esta concentrado (las 20 peores incognitas llevan el 31 % del error al cuadrado, frente al 100 % en el estado suave) |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -83,6 +84,28 @@ Albada, gradiente completo (1024 componentes), error ||g_AD - g_DF|| / ||g_AD||:
 |---|---|---|---|
 | suave | 4.4e-9, 1.8e-8, 4.4e-9 | 2.0e-9, 9.5e-9, 3.3e-8 | 2.1e-8, 3.4e-8, 6.0e-8 |
 | gas en reposo + pulso | 1.6e-9, 9.8e-9, 3.6e-8 | 4.4e-2, 2.3e-2, 9.2e-3 | 3.3e-3, 1.6e-3, 9.6e-3 |
+
+### Gradiente completo con los tres limitadores (`results/gradcheck_limiters.json`)
+Split, n=16, t=0.1. Error ||g_AD - g_DF|| / ||g_AD|| en h = 1e-6, 3.16e-7 y
+1e-7 (los del requisito) y en eps^(1/3). Solo medida, sin cotas en los tests.
+
+| Estado | Limitador | h = 1e-6 | h = 3.16e-7 | h = 1e-7 | eps^(1/3) | < 1e-6 en los tres |
+|---|---|---|---|---|---|---|
+| suave | van Albada | 4.39e-7 | 5.85e-8 | 8.50e-8 | 2.02e-6 | si |
+| suave | van Leer | 4.25e-5 | 6.77e-8 | 8.45e-8 | 2.31e-4 | no (falla en 1e-6) |
+| suave | minmod | 2.74e-5 | 6.90e-6 | 8.90e-8 | 1.89e-4 | no (falla en 1e-6 y 3.16e-7) |
+| reposo + pulso | van Albada | 1.62e-6 | 1.71e-7 | 1.75e-7 | 5.93e-5 | no (falla en 1e-6) |
+| reposo + pulso | van Leer | 2.13e-1 | 1.94e-1 | 1.74e-1 | 2.47e-1 | no |
+| reposo + pulso | minmod | 7.66e-2 | 6.95e-2 | 6.34e-2 | 9.06e-2 | no |
+
+- Estado suave: en h = 1e-7 los tres limitadores dan lo mismo (8.5e-8 a
+  8.9e-8). Con van Leer y minmod el error crece mucho antes al aumentar h (dos
+  ordenes mas que van Albada en h = 1e-6). En h = 1e-6 la mediana por
+  componente es la misma con los tres (1.1e-8 a 1.2e-8) y las 20 peores
+  incognitas llevan el 100 % del error al cuadrado.
+- Gas en reposo: van Leer y minmod no bajan de 6e-2 en ningun h, y el fallo es
+  general (solo el 4 % y el 2 % de las incognitas tienen error propio < 1e-6).
+  Van Albada cumple en dos de los tres h.
 
 ### Coste del gradiente (`results/cost.json`, n=64, van Albada, split)
 Medida corregida (VmHWM, 2026-12-02 por la noche, equipo enchufado). La tabla
