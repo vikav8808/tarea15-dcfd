@@ -1,6 +1,7 @@
 # Tarea 15 — CFD diferenciable con JAX
 
-Trabajo individual de la asignatura "CFD con LLMs" (prof. Pedro Velarde, UPM).
+Trabajo individual "CFD con LLMs" (prof. Pedro Velarde) de la asignatura
+Métodos Numéricos Avanzados (Máster en Ciencia y Tecnología Nuclear, UPM).
 Entrega: 9 de diciembre de 2026 a las 23:59.
 
 ## Objetivo
