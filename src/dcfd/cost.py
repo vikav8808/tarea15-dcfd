@@ -31,6 +31,13 @@ MODES = ("forward", "grad", "grad_ckpt")
 KW = dict(limiter="vanalbada", scheme="split")
 
 
+def memory_available():
+    """True si la memoria se puede medir aqui: hace falta /proc/self/status
+    (Linux). Fuera de Linux, run_all.py y el notebook avisan y se saltan la
+    medida en vez de fallar."""
+    return sys.platform.startswith("linux") and os.path.exists("/proc/self/status")
+
+
 def _status_mb(field):
     """Campo de /proc/self/status en MB (el fichero lo da en kB)."""
     with open("/proc/self/status") as f:

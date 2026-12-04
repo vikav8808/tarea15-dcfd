@@ -372,11 +372,25 @@ COST_STEPS = (32, 64, 128, 256)          # los tres modos
 COST_STEPS_CKPT = (512, 1024, 2048)      # sin "grad": no cabria en memoria
 
 
+def _cost_measurable(part):
+    """Fuera de Linux no hay /proc/self/status: se avisa y se salta la medida
+    (la figura se dibuja con el JSON guardado en results/)."""
+    from dcfd.cost import memory_available
+
+    if memory_available():
+        return True
+    print(f"AVISO: la medida de memoria (VmHWM) solo existe en Linux; se salta "
+          f"el calculo de '{part}' y se usa el fichero guardado en results/.")
+    return False
+
+
 def compute_cost():
     """Memoria y tiempo del gradiente con y sin checkpointing (malla 64^2).
     Lanza un proceso nuevo por cada medida. Tarda ~10 min."""
     from dcfd.cost import run_matrix
 
+    if not _cost_measurable("cost"):
+        return
     data = run_matrix(n=COST_N, steps=COST_STEPS)
     data += run_matrix(n=COST_N, steps=COST_STEPS_CKPT, modes=("forward", "grad_ckpt"))
     _dump("cost.json", data)
@@ -392,6 +406,8 @@ def compute_cost_segment():
     from dcfd.cost import run_one
     from dcfd.solver import split_steps
 
+    if not _cost_measurable("cost_segment"):
+        return
     data = []
     for nsteps, segments in COST_SEGMENTS.items():
         for n_inner in segments:
@@ -494,7 +510,7 @@ def plot_opt_params():
                     color=COL[lim], label=LIMITER_NAME[lim])
     a1.set_xlabel("iteración de Adam")
     a1.set_ylabel("pérdida normalizada (1 en la partida)")
-    a1.set_title("Pérdida, partida del enunciado")
+    a1.set_title("Pérdida, partida nominal")
     a1.legend(frameon=False)
     hist = np.asarray(opt.to_phys(np.asarray(out["runs"]["vanalbada"]["theta_hist"])))
     for k, name in enumerate(("amplitud $a$", "$x_0$", "$y_0$", "anchura $w$")):

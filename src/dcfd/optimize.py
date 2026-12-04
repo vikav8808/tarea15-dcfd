@@ -28,7 +28,7 @@ from .solver import cfl_number, simulate, simulate_checkpointed, time_grid
 SCHEME = "split"
 AMP_SCALE, POS_SCALE, WIDTH_SCALE = 0.5, 0.5, 0.1
 
-# enunciado: verdadero (0.5, 0.55, 0.45, 0.10), partida (0.3, 0.45, 0.55, 0.14)
+# partida nominal (valores elegidos por nosotros): verdadero (0.5, 0.55, 0.45, 0.10), partida (0.3, 0.45, 0.55, 0.14)
 PHYS_TRUE = (0.5, 0.55, 0.45, 0.10)
 PHYS_START = (0.3, 0.45, 0.55, 0.14)
 # caja de muestreo de las partidas multiples: (minimo, maximo) fisicos
