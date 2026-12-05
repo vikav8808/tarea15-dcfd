@@ -688,3 +688,45 @@ normalizada, gradiente completo de las 24 incognitas, con checkpointing):
   no cambie, asi que al final las diferencias entre thetas son de hasta ~25 y la fraccion
   de energia en los dos intervalos mayores pasa del 99 %; el reparto acaba casi entero en
   UN intervalo (el 9 o el 10).
+
+Medido (G1.3, `python run_all.py giro_debil`, 968 s, de ellos Adam 840 s;
+`results/giro_debil.json`, figura `results/giro_debil.png`):
+
+| Camino | Resultado |
+|---|---|
+| (a) a mano | t* = 0.1127, frontera entre los intervalos 9 y 10 |
+| (b) respuesta lineal G_k | argmax en el intervalo 10; segundo, el 9; G_10 / G_9 = 1.0352 |
+| (c) Adam, 500 iteraciones | maximo en el intervalo 10 (99.05 % de la energia); segundo, el 9 |
+
+- G_k / media en los intervalos 6 a 13: 1.05, 2.10, 3.43, 4.44, 4.59, 3.79, 2.39, 1.10: parecido
+  en los intervalos 8 a 11, como se esperaba.
+- Prediccion "argmax = 10": cumplida. Prediccion "cociente ~1.005, empate legitimo":
+  FALLADA. El cociente es 1.035 y la desviacion de linealidad 0.116 %, asi que
+  1.035 > 1.0012 y el empate NO es legitimo: se exige que el maximo de Adam coincida con
+  el argmax, y coincide (intervalo 10).
+  Lo medido sobre ese fallo: el maximo de G_k (parabola en log G de los intervalos 9 a 11)
+  esta en t = 0.1144, 0.0017 (2.2 pasos del solver) mas tarde que t* a mano, y la anchura
+  temporal ajustada es 0.0262 frente a anchura / c0 = 0.0232. La estimacion a mano no
+  tenia en cuenta nada que desplazara el maximo; la causa del desplazamiento no se ha
+  medido.
+- Fraccion de energia en los dos intervalos mayores (contiguos, 9 y 10), cada 50
+  iteraciones: 0.083, 0.599, 0.946, 0.983, 0.991, 0.995, 0.996, 0.997, 0.998, 0.998,
+  0.9984. Crece siempre; la perdida baja de forma monotona de -1 a -4.584. Prediccion
+  (> 99 %, casi todo en un intervalo): cumplida.
+- Linealidad: rho_c - 1 del reparto uniforme 1.238552e-3 frente a la media de los G_k
+  1.237114e-3: desviacion +0.116 % (prediccion < 1 %, cota 3 %). En los 300 pulsos
+  cuadrados, la mayor diferencia con la media de sus G_k es el 0.61 % del mayor G_k.
+- Mejor pulso cuadrado de los 300: intervalo 10, duracion 1 (el argmax de G_k, como se
+  predijo), rho_c - 1 = 5.6824e-3. Adam: 5.6772e-3, cociente 0.99909: en el caso debil la
+  optimizacion NO supera al mejor cuadrado, se acerca por debajo (prediccion cumplida).
+- Malla de produccion, toda la energia en el intervalo 10: balance de energia 9.0e-17,
+  masa -1.1e-16, momento en x -1.6e-19, simetria respecto a x = 0.5 1.2e-14, uniformidad
+  en y 0. Sobrepresion maxima 1.016 %, CFL maximo 0.292, rho minima 0.9937, p minima
+  0.99999. Sin avisos.
+- Entropia central final (p / rho^gamma): 1.0000000183 (Adam), 1.0000000185 (mejor
+  cuadrado), 1.00000000007 (uniforme).
+- Error de Claude en el primer resultado guardado: la "desviacion maxima de los cuadrados
+  respecto a la prediccion lineal" se calculo como cociente y dio 2.7, porque en los
+  pulsos tempranos G_k es practicamente 0 (cociente de dos numeros ~1e-9). Detectado al
+  leer el JSON. Ahora es la diferencia en unidades del mayor G_k (0.61 %), recalculada
+  sobre los datos guardados sin repetir simulaciones.

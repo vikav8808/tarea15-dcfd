@@ -1171,11 +1171,11 @@ def plot_giro_debil():
     ax = axes[2]
     sq = d["squares"]
     for key, color, label in (("uniforme", COL["forward"], "reparto uniforme"),
+                              ("adam", COL["vanalbada"], "óptima (Adam)"),
                               ("cuadrado", COL["vanleer"],
-                               f"mejor cuadrado (intervalo {sq['best_start']}, duración {sq['best_length']})"),
-                              ("adam", COL["vanalbada"], "óptima (Adam)")):
+                               f"mejor cuadrado (intervalo {sq['best_start']}, duración {sq['best_length']})")):
         ax.plot(t, 1e3 * (np.array(h["rho_c"][key]) - 1.0), color=color, label=label,
-                ls="--" if key == "cuadrado" else "-")
+                ls=(0, (4, 4)) if key == "cuadrado" else "-", lw=2.0 if key == "cuadrado" else 1.5)
     ax.axvline(d["t_end"], color=COL["exacta"], ls=":", lw=1)
     ax.set_xlabel("tiempo, $t$")
     ax.set_ylabel(r"densidad central, $(\rho_c - 1)\times 10^{3}$")
