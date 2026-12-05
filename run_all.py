@@ -47,12 +47,24 @@ COL = {"exacta": "k", "vanalbada": "C0", "vanleer": "C1", "minmod": "C2",
 LIMITER_NAME = {"vanalbada": "van Albada", "vanleer": "van Leer", "minmod": "minmod"}
 
 
+# Con --sufijo=_rerun los ficheros que se leen y escriben con _load, _dump y
+# _save llevan ese sufijo antes de la extension (giro_debil_rerun.json): sirve para
+# repetir una parte desde cero sin pisar los resultados guardados. Lo usan todas
+# las partes del grupo giro; las partes de la base que escriben txt no.
+SUFFIX = ""
+
+
+def _path(name):
+    stem, dot, ext = name.rpartition(".")
+    return OUT / f"{stem}{SUFFIX}{dot}{ext}"
+
+
 def _load(name):
-    return json.loads((OUT / name).read_text())
+    return json.loads(_path(name).read_text())
 
 
 def _dump(name, data):
-    (OUT / name).write_text(json.dumps(data, indent=1))
+    _path(name).write_text(json.dumps(data, indent=1))
 
 
 def _plain_log_xticks(ax, values):
@@ -65,7 +77,7 @@ def _plain_log_xticks(ax, values):
 
 def _save(fig, name):
     fig.tight_layout()
-    fig.savefig(OUT / name, dpi=200)
+    fig.savefig(_path(name), dpi=200)
     plt.close(fig)
 
 
@@ -968,7 +980,7 @@ def _giro_print_gradient(name, r):
 def compute_giro_grad():
     """G1.2: gradiente respecto a theta frente a diferencias finitas, caso debil."""
     thetas = {"uniforme": np.zeros(24), "aleatorio": np.random.default_rng(0).normal(size=24)}
-    out = _load("giro_grad.json") if (OUT / "giro_grad.json").exists() else {}
+    out = _load("giro_grad.json") if _path("giro_grad.json").exists() else {}
     out["debil"] = _giro_gradient_table(GIRO_E_WEAK, thetas)
     _dump("giro_grad.json", out)
     _giro_print_gradient("caso debil", out["debil"])
@@ -1529,7 +1541,7 @@ def compute_giro_grad_fuerte():
     out["weak_t_grad_checkpointed"] = median_time(jax.jit(jax.value_and_grad(drive.make_loss(weak, weak_scale))))
     out["weak_t_grad_plain"] = median_time(jax.jit(jax.value_and_grad(
         drive.make_loss(weak, weak_scale, checkpoint=False))))
-    grad = _load("giro_grad.json") if (OUT / "giro_grad.json").exists() else {}
+    grad = _load("giro_grad.json") if _path("giro_grad.json").exists() else {}
     grad["fuerte"] = out
     _dump("giro_grad.json", grad)
     print(f"   caso fuerte: E_tot = {out['e_tot']:g}, K = {K}, {out['nsteps']} pasos; gradiente con "
@@ -1886,6 +1898,139 @@ def compute_giro_simplex():
     _dump("giro_simplex.json", out)
 
 
+GIRO_RAMP = dict(iters=211, budget_s=2300.0)   # las iteraciones de Adam desde el mejor cuadrado
+
+
+def compute_giro_rampa():
+    """Punto 2: Adam desde la partida rampa, mismas iteraciones que las otras
+    dos de Adam. Se guarda aparte (giro_fuerte_rampa.json), sin tocar giro_fuerte.json."""
+    import time
+
+    import jax
+
+    from dcfd import drive
+
+    t_start = time.perf_counter()
+    pr, row = _giro_strong_problem()
+    base = _load("giro_fuerte.json")
+    loss = drive.make_loss(pr, base["scale"])
+    summary_fn = jax.jit(lambda th: drive.summary(drive.simulate_history(pr, th)[1]))
+    rows_fn = jax.jit(lambda th: drive.simulate_history(pr, th, rows=True)[1])
+    r = _giro_optimize(pr, loss, summary_fn, _giro_starts(pr, row)["rampa"], "adam",
+                       GIRO_RAMP["iters"], GIRO_RAMP["budget_s"])
+    r["start_fractions"] = np.asarray(jax.nn.softmax(_giro_starts(pr, row)["rampa"])).tolist()
+    r["shape"] = _giro_shape(r["fractions"])
+    drive.check_physical(dict(cfl_max=r["cfl_max_along"], rho_min=r["rho_min_along"],
+                              p_min=min(r["p_min"])), "giro_rampa, a lo largo de la optimizacion")
+    h = rows_fn(np.asarray(r["theta"]))
+    others = {k: v for k, v in base["runs"].items() if "fractions" in v}
+    skip_t, skip_xt = 2, 10
+    out = dict(e_tot=pr["e_tot"], settings=dict(GIRO_RAMP, adam_lr=GIRO_PLAN_B["adam_lr"]), run=r,
+               shock=_giro_shock(pr, h, pr["e_tot"]), zones=_giro_zones(pr, h),
+               max_fraction_difference={k: float(np.abs(np.array(v["fractions"]) - np.array(r["fractions"])).max())
+                                        for k, v in others.items()},
+               rho_c_others={k: v["rho_c_final"] for k, v in others.items()},
+               history=dict(t=((np.arange(pr["nsteps"]) + 1) * pr["dt"])[skip_t - 1::skip_t].tolist(),
+                            rho_c=np.asarray(h["rho_c"])[skip_t - 1::skip_t].tolist(),
+                            s_c=np.asarray(h["s_c"])[skip_t - 1::skip_t].tolist(),
+                            p_row=np.round(np.asarray(h["p_row"])[skip_xt - 1::skip_xt], 6).tolist()),
+               seconds=time.perf_counter() - t_start)
+    _dump("giro_fuerte_rampa.json", out)
+    rc = np.array(r["rho_c"])
+    print(f"   rampa (Adam): {r['iterations']} iteraciones, {r['seconds'][-1]:.0f} s, parada: {r['stop']}; "
+          f"rho_c {rc[0]:.4f} -> {r['rho_c_final']:.4f}, s_c {r['s_c_final']:.4f}; CFL maximo final "
+          f"{r['cfl_max_final']:.3f}, en el camino {r['cfl_max_along']:.3f} (iteracion {int(np.argmax(r['cfl_max']))}); "
+          f"rho minima en el camino {r['rho_min_along']:.4f}; subida media de las ultimas 10 iteraciones "
+          f"{(rc[-1] - rc[-11]) / 10:.1e}")
+    print(f"   forma: {r['shape']}")
+    print(f"   distancia maxima de fracciones a las otras: {out['max_fraction_difference']}")
+
+
+def plot_giro_rampa():
+    """Figura de G2 con la partida rampa anadida (giro_fuerte_rampa.png; la
+    figura anterior, giro_fuerte.png, no se toca)."""
+    d, ramp = _load("giro_fuerte.json"), _load("giro_fuerte_rampa.json")
+    c, h, r = d["comparison"], d["history"], ramp["run"]
+    edges, K = np.array(d["interval_edges"]), d["n_intervals"]
+    k = np.arange(K)
+    sq = c["square"]
+    square = ((k >= sq["start"] - 1) & (k < sq["start"] - 1 + sq["length"])) / sq["length"]
+    method = {"lbfgs": "L-BFGS", "adam": "Adam"}
+    runs = {f"{name.replace('_adam', '')} ({method[v['method']]})": v for name, v in d["runs"].items()
+            if "rho_c" in v}
+    runs["rampa (Adam)"] = r
+    colors = dict(zip(runs, (COL["forward"], COL["vanalbada"], COL["minmod"], COL["reg"])))
+    t = np.array(h["t"])
+    fig, axes = plt.subplots(2, 3, figsize=(15.5, 8.0))
+
+    ax = axes[0, 0]
+    _giro_steps(ax, edges, K * square, color=COL["vanleer"], lw=2,
+                label=f"mejor cuadrado (inicio {sq['start']}, duración {sq['length']})")
+    for name, v in runs.items():
+        _giro_steps(ax, edges, K * np.array(v["fractions"]), color=colors[name], label=name,
+                    lw=1.6 if "L-BFGS" not in name else 1.0)
+    ax.set_xlabel("tiempo, $t$")
+    ax.set_ylabel(r"potencia, $P(t)\,/\,(E_\mathrm{tot}/T_p)$")
+    ax.set_title("Potencia de calentamiento al final de cada ejecución")
+    ax.set_xlim(0.05, 0.35)
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+
+    ax = axes[0, 1]
+    for name, v in runs.items():
+        ax.plot(np.arange(len(v["rho_c"])), v["rho_c"], color=colors[name],
+                label=f"{name}: {v['rho_c_final']:.3f}")
+    ax.axhline(sq["rho_c"], color=COL["vanleer"], lw=1, label=f"mejor cuadrado: {sq['rho_c']:.3f}")
+    ax.set_xlabel("iteración")
+    ax.set_ylabel(r"densidad central final, $\rho_c(T)$")
+    ax.set_title("Historia de la optimización")
+    ax.legend(frameon=False, fontsize=8)
+
+    ax = axes[0, 2]
+    for name, v in runs.items():
+        ax.plot(np.arange(len(v["s_c"])), v["s_c"], color=colors[name], label=f"{name}: {v['s_c_final']:.4f}")
+    ax.axhline(sq["s_c"], color=COL["vanleer"], lw=1, label=f"mejor cuadrado: {sq['s_c']:.4f}")
+    ax.set_xlabel("iteración")
+    ax.set_ylabel(r"entropía central final, $p/\rho^{\gamma}$ en $T$")
+    ax.set_title("Entropía central a lo largo de la optimización")
+    ax.legend(frameon=False, fontsize=8)
+
+    ax = axes[1, 0]
+    best_name = f"{d['best'].replace('_adam', '')} ({method[d['runs'][d['best']]['method']]})"
+    ax.plot(t, h["rho_c_cuadrado"], color=COL["vanleer"], label="mejor cuadrado")
+    ax.plot(t, h["rho_c_optimo"], color=colors[best_name], label=best_name)
+    ax.plot(ramp["history"]["t"], ramp["history"]["rho_c"], color=colors["rampa (Adam)"], label="rampa (Adam)")
+    ax.axvline(d["t_end"], color=COL["exacta"], ls=":", lw=1)
+    ax.set_xlabel("tiempo, $t$")
+    ax.set_ylabel(r"densidad central, $\rho_c$")
+    ax.set_title("Densidad media en $|x - 0{,}5| < 0{,}02$")
+    ax.set_xlim(0.3, d["t_end"] * 1.01)
+    ax.legend(frameon=False, fontsize=8)
+
+    ax = axes[1, 1]
+    ax.plot(t, h["s_c_cuadrado"], color=COL["vanleer"], label="mejor cuadrado")
+    ax.plot(t, h["s_c_optimo"], color=colors[best_name], label=best_name)
+    ax.plot(ramp["history"]["t"], ramp["history"]["s_c"], color=colors["rampa (Adam)"], label="rampa (Adam)")
+    ax.axvline(d["t_end"], color=COL["exacta"], ls=":", lw=1)
+    ax.set_xlabel("tiempo, $t$")
+    ax.set_ylabel(r"entropía central, $p/\rho^{\gamma}$")
+    ax.set_title("Entropía media en $|x - 0{,}5| < 0{,}02$")
+    ax.set_xlim(0.3, d["t_end"] * 1.01)
+    ax.legend(frameon=False, fontsize=8)
+
+    ax = axes[1, 2]
+    p_all = np.log10(np.concatenate([np.array(h["p_row_cuadrado"]), np.array(h["p_row_optimo"])]))
+    im = ax.imshow(np.log10(np.array(ramp["history"]["p_row"])), origin="lower", aspect="auto",
+                   extent=(0, 1, 0, d["t_end"]), cmap="magma", vmin=p_all.min(), vmax=p_all.max())
+    fig.colorbar(im, ax=ax, label=r"presión, $\log_{10} p$")
+    ax.axvline(0.5, color="w", ls=":", lw=0.8)
+    ax.set_xlabel("$x$")
+    ax.set_ylabel("tiempo, $t$")
+    ax.set_title("Diagrama $x$–$t$ de la presión (rampa, Adam)")
+    fig.suptitle(rf"Pulso fuerte con la partida rampa ($E_\mathrm{{tot}} = {d['e_tot']:g}$, $T_p = {d['t_pulse']:g}$, "
+                 rf"$K = {K}$, 256 × 4, {d['nsteps']} pasos)")
+    _save(fig, "giro_fuerte_rampa.png")
+
+
 def _no_plot():
     pass
 
@@ -1934,6 +2079,8 @@ PARTS = {
     "giro_fuerte": ("giro", compute_giro_fuerte, plot_giro_fuerte,
                     "giro_fuerte.json, giro_fuerte.png (necesita giro_barrido.json)"),
     "giro_simplex": ("giro", compute_giro_simplex, _no_plot, "giro_simplex.json (necesita giro_fuerte.json)"),
+    "giro_rampa": ("giro", compute_giro_rampa, plot_giro_rampa,
+                   "giro_fuerte_rampa.json, giro_fuerte_rampa.png (necesita giro_fuerte.json)"),
 }
 
 
@@ -1961,6 +2108,9 @@ if __name__ == "__main__":
         _list_parts()
         sys.exit(0)
     plots_only = "--solo-figuras" in args
+    for a in args:
+        if a.startswith("--sufijo="):
+            SUFFIX = a.split("=", 1)[1]
     names = _expand([a for a in args if not a.startswith("--")]) or list(PARTS)
     unknown = [n for n in names if n not in PARTS]
     if unknown:

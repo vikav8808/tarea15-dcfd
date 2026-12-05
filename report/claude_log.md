@@ -1006,3 +1006,44 @@ Medido (punto 1, `python run_all.py giro_simplex`, 36 s, `results/giro_simplex.j
   no son "entre el 19 y el 23" sino del 8 al 19, con el maximo en el 10; en Adam desde el
   mejor cuadrado no hay ningun apagado por encima de lambda (se predijo que si); y la
   dispersion de Adam desde uniforme es del 38 %, no "del orden del 10 %".
+
+### Punto 2. Partida rampa con Adam (prediccion, antes de lanzar)
+Adam (paso 0.05) desde la rampa (fraccion proporcional a k, k = 1..36), 211 iteraciones
+(las de Adam desde el mejor cuadrado; la de uniforme hizo 207), sin alargar. Limite 40 min.
+- Prediccion, forma: SI acaba en una rampa creciente (tramo activo que termina en el
+  intervalo 24 +- 1, centro de energia del tramo activo > 0.5), pero NO en el mismo pulso
+  que Adam desde el mejor cuadrado: distancia maxima de fracciones > 0.1.
+- Prediccion, numeros: rho_c entre 2.40 y 2.55, por debajo de Adam desde el mejor
+  cuadrado (2.592): la rampa empieza con el 54 % de la energia despues del intervalo 24,
+  que no llega al centro antes de T, y tiene que traerla antes, como la partida uniforme
+  (que acabo en 2.471). s_c entre 1.02 y 1.05.
+- Prediccion, CFL: el maximo se da en la partida (energia concentrada al final, sobre una
+  zona ya vaciada): entre 0.35 y 0.45. Puede pasar de 0.4 y saltar el aviso: la rampa no
+  estaba entre los 666 cuadrados con los que se eligio E_tot.
+
+Medido (punto 2, `python run_all.py giro_rampa`, 1741 s; `results/giro_fuerte_rampa.json`,
+figura nueva `results/giro_fuerte_rampa.png`; `giro_fuerte.json` y `giro_fuerte.png` no se
+tocan). Adam, paso 0.05, 211 iteraciones (1716 s), sin alargar. Tabla de G2 completa:
+
+| Ejecucion | Iteraciones | rho_c(T) | s_c | CFL max. final | CFL max. en el camino |
+|---|---|---|---|---|---|
+| Mejor cuadrado del barrido (referencia) | - | 2.4683 | 1.0720 | 0.232 | - |
+| L-BFGS desde el mejor cuadrado | 70 | 2.5356 | 1.0423 | 0.236 | 0.238 |
+| Adam desde el mejor cuadrado | 211 | 2.5919 | 1.0093 | 0.295 | 0.295 |
+| Adam desde uniforme | 207 | 2.4712 | 1.0429 | 0.230 | 0.375 |
+| Adam desde rampa | 211 | 2.4560 | 1.0490 | 0.239 | 0.366 |
+
+- La rampa sube de 1.3823 a 2.4560 y se queda un 0.5 % POR DEBAJO del mejor cuadrado
+  (con menos entropia: 1.049 frente a 1.072). No cumple por si sola el criterio de exito.
+  Sigue subiendo al cortar, mas despacio que las otras (+5.3e-5 por iteracion).
+- Forma: energia entre los intervalos 10 y 24 (99.4 %), maximo en el 22 (50 %), centro de
+  energia del tramo activo 0.85; 10 subidas y 4 bajadas.
+- Distancia maxima de fracciones: 0.41 a Adam desde el mejor cuadrado, 0.15 a Adam desde
+  uniforme, 0.57 al punto de L-BFGS. Uniforme y rampa acaban en pulsos parecidos entre si
+  (maximo en el 22, rho_c 2.471 y 2.456) y distintos del de la partida mejor cuadrado.
+- CFL maximo 0.366 (en la iteracion 1); rho minima en el camino 0.059; sin valores no
+  fisicos ni avisos.
+- Predicciones: las cuatro cumplidas (rampa creciente que acaba en el intervalo 24, pero
+  no el mismo pulso; rho_c entre 2.40 y 2.55; s_c entre 1.02 y 1.05; CFL maximo entre
+  0.35 y 0.45, en la partida). Matiz: el maximo de potencia no esta en el ultimo
+  intervalo activo sino en el 22.
