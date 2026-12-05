@@ -561,3 +561,11 @@ carpeta, entorno virtual nuevo, sin `PYTHONPATH`, equipo enchufado.
 - Lo que este clon no prueba: otra maquina, otro sistema operativo ni otra
   version de Python (misma maquina y mismo interprete del sistema; `pip` pudo
   usar su cache de descargas).
+
+### Clon desde GitHub (tras el push de la fase 6.8, 2026-12-05)
+`git clone --branch base-v1 https://github.com/vikav8808/tarea15-dcfd.git`
+(commit `4751729`), entorno virtual nuevo, `pip install --no-cache-dir -r
+requirements.txt` (sin errores, 272 paquetes, Python 3.14.4) y `pytest`:
+`111 passed in 592.02s (0:09:52)`. `git status` limpio al acabar. `run_all.py`
+no se repitio en este clon (se hizo en el clon local, mismo contenido). Esta
+nota es posterior a la etiqueta `base-v1`.
