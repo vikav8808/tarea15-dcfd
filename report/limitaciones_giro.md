@@ -31,7 +31,7 @@ Las tres se cortaron por presupuesto o por número de iteraciones, todavía subi
 
 | Ejecución | Iteraciones | ρ_c(T) | Subida por iteración al cortar | Derivadas entre intervalos activos |
 |---|---|---|---|---|
-| Adam desde el mejor cuadrado | 211 | 2,5919 | +1,0e-4 | difieren un 7 % |
+| Adam desde el mejor cuadrado | 211 | 2,5919 | +1,0e-4 | difieren un 7 % (un 13 % una iteración antes) |
 | Adam desde uniforme | 207 | 2,4712 | +1,7e-4 | difieren un 38 % |
 | Adam desde rampa | 211 | 2,4560 | +5,3e-5 | no medido |
 
@@ -171,6 +171,10 @@ la regla de trabajo. No hay predicción previa de G2.2 y no se ha reconstruido d
 - **Sin checkpointing el gradiente del caso fuerte no cabe en memoria** (unos 12 GB
   estimados con 157 estados por paso; no medido).
 - **El número de iteraciones de G2.3 depende del reloj.** Las ejecuciones se cortan por
-  presupuesto de tiempo, así que repetirlas puede dar otro número de iteraciones.
+  presupuesto de tiempo. En la repetición (`*_rerun.json`) Adam desde el mejor cuadrado
+  hizo 210 iteraciones en vez de 211: ρ_c = 2,59181 frente a 2,59194. Todo lo demás
+  coincide bit a bit, incluidas las 210 iteraciones comunes.
+- **Tiempo con y sin checkpointing en el caso débil: no establecido.** Original 1,89 s
+  (con) frente a 2,29 s (sin); repetición 2,29 s frente a 2,09 s. Una medida de cada.
 - **Fuente de primer orden en el tiempo.** Se suma después de cada paso del solver; no se
   ha medido su efecto.

@@ -60,19 +60,22 @@ Los 57 minutos de arriba son los de la base (`python run_all.py validacion gradi
 coste optimizacion`). En esta rama, `python run_all.py` sin argumentos ejecuta ademas el
 grupo `giro`; solo el giro: `python run_all.py giro`. Tiempos medidos el 2026-12-05 al
 calcular cada parte por separado (portatil enchufado, CPU, 8 hilos); suman 9220 s
-(2 h 33 min 40 s).
+(2 h 33 min 40 s). La columna «Repeticion» es la ejecucion de una vez del grupo entero
+(`python run_all.py giro --sufijo=_rerun`, mismo dia): 9152 s (2 h 32 min 32 s) en total.
+Los numeros de la repeticion coinciden bit a bit con los originales, salvo los tiempos y
+una iteracion menos de Adam en `giro_fuerte` (210 en vez de 211, por el corte con reloj).
 
-| Parte | Que genera en `results/` | Tiempo |
-|---|---|---|
-| `giro_grad` | `giro_grad.json` (bloque `debil`): gradiente frente a diferencias finitas por `h`, modo directo frente a inverso, ruido de redondeo | 9 min 36 s |
-| `giro_medidas` | `giro_medidas.json`: desplazamiento del maximo con E_tot, E_tot/10 y E_tot/100 | 52 s |
-| `giro_debil` | `giro_debil.json`, `giro_debil.png`: caso debil (E_tot = 1,2e-3, 24 intervalos), 300 pulsos cuadrados y Adam (500 iteraciones) | 16 min 8 s |
-| `giro_barrido` | `giro_barrido.json`: barrido de E_tot y de la ventana del pulso, CFL de los pulsos cuadrados, choque y Rankine-Hugoniot | 16 min 15 s |
-| `giro_grad_fuerte` | `giro_grad.json` (bloque `fuerte`): gradiente del caso fuerte (necesita `giro_barrido.json`) | 5 min 46 s |
-| `giro_fuerte` | `giro_fuerte.json`, `giro_fuerte.png`: caso fuerte (E_tot = 0,8, 36 intervalos, 2480 pasos), L-BFGS y Adam | 1 h 15 min 18 s |
-| `giro_simplex` | `giro_simplex.json`: condiciones de optimo en el simplex de los puntos finales (necesita `giro_fuerte.json`) | 36 s |
-| `giro_rampa` | `giro_fuerte_rampa.json`, `giro_fuerte_rampa.png`: Adam desde la partida rampa | 29 min 1 s |
-| `giro_refino` | `giro_refino.json`: desplazamiento del maximo del caso debil con nx = 128, 256 y 512 | 8 s |
+| Parte | Que genera en `results/` | Tiempo | Repeticion |
+|---|---|---|---|
+| `giro_grad` | `giro_grad.json` (bloque `debil`): gradiente frente a diferencias finitas por `h`, modo directo frente a inverso, ruido de redondeo | 9 min 36 s | 8 min 29 s |
+| `giro_medidas` | `giro_medidas.json`: desplazamiento del maximo con E_tot, E_tot/10 y E_tot/100 | 52 s | 48 s |
+| `giro_debil` | `giro_debil.json`, `giro_debil.png`: caso debil (E_tot = 1,2e-3, 24 intervalos), 300 pulsos cuadrados y Adam (500 iteraciones) | 16 min 8 s | 16 min 13 s |
+| `giro_barrido` | `giro_barrido.json`: barrido de E_tot y de la ventana del pulso, CFL de los pulsos cuadrados, choque y Rankine-Hugoniot | 16 min 15 s | 16 min 10 s |
+| `giro_grad_fuerte` | `giro_grad.json` (bloque `fuerte`): gradiente del caso fuerte (necesita `giro_barrido.json`) | 5 min 46 s | 5 min 48 s |
+| `giro_fuerte` | `giro_fuerte.json`, `giro_fuerte.png`: caso fuerte (E_tot = 0,8, 36 intervalos, 2480 pasos), L-BFGS y Adam | 1 h 15 min 18 s | 1 h 15 min 21 s |
+| `giro_simplex` | `giro_simplex.json`: condiciones de optimo en el simplex de los puntos finales (necesita `giro_fuerte.json`) | 36 s | 34 s |
+| `giro_rampa` | `giro_fuerte_rampa.json`, `giro_fuerte_rampa.png`: Adam desde la partida rampa | 29 min 1 s | 29 min 2 s |
+| `giro_refino` | `giro_refino.json`: desplazamiento del maximo del caso debil con nx = 128, 256 y 512 | 8 s | 8 s |
 
 - `giro_fuerte` se corta por presupuesto de tiempo (4500 s): el numero de iteraciones de
   Adam depende de la maquina.

@@ -1111,3 +1111,51 @@ Medido despues (`python run_all.py giro_refino`, 8 s, `results/giro_refino.json`
   6, 10 y 20 celdas (anchura 0.047, 0.039 y 0.039): en nx = 128 es un 20 % mas ancha.
 - Primera ejecucion: la columna "celdas" salia 0 (contaba la suma de los pesos
   normalizados, no las celdas). Corregido antes del commit; los demas numeros no cambian.
+
+### Punto 5 (2026-12-05): repeticion completa del grupo giro (`--sufijo=_rerun`)
+
+Prediccion (antes de lanzarlo): mismos numeros que los originales en todo lo que no
+depende del reloj; en `giro_fuerte` puede cambiar el numero de iteraciones de Adam
+(corte por presupuesto de tiempo), y con el los puntos finales; tiempos dentro de un 10 %.
+
+Lanzado a las 17:15 con `systemd-inhibit --what=sleep:idle nohup`, portatil enchufado al
+empezar y al acabar. `python run_all.py giro --sufijo=_rerun`, salida `exit=0`:
+
+    parte              original   repeticion
+    giro_grad             576 s      509 s
+    giro_medidas           52 s       48 s
+    giro_debil            968 s      973 s
+    giro_barrido          975 s      970 s
+    giro_grad_fuerte      346 s      348 s
+    giro_fuerte          4518 s     4521 s
+    giro_simplex           36 s       34 s
+    giro_rampa           1741 s     1742 s
+    giro_refino             8 s        8 s
+    total                9220 s     9152 s   (el original es la suma de ejecuciones sueltas)
+
+Comparacion hoja a hoja de los JSON (original frente a `_rerun`):
+
+- `giro_medidas`, `giro_debil`, `giro_barrido`, `giro_refino`: identicos bit a bit
+  (salvo los campos de tiempo).
+- `giro_grad`: identicos salvo los tiempos. Gradiente / simulacion: 8.36 -> 8.53 (debil),
+  9.45 -> 9.18 (fuerte). La comparacion de tiempos del caso debil con y sin
+  checkpointing cambia de signo: original 1.89 s (con) frente a 2.29 s (sin);
+  repeticion 2.29 s (con) frente a 2.09 s (sin). "Con checkpointing es mas rapido en el
+  caso debil" NO es reproducible con una sola medida de cada; queda como no establecido.
+- `giro_fuerte`: L-BFGS identico (70 iteraciones, 132 evaluaciones, todo el historial bit
+  a bit). Adam desde uniforme identico (207 iteraciones). Adam desde el mejor cuadrado:
+  210 iteraciones en vez de 211; las 210 comunes, identicas bit a bit. Punto final:
+  rho_c 2.591808 frente a 2.591941 (-5.1e-5 relativo), s_c 1.00956 frente a 1.00933,
+  CFL 0.29482 frente a 0.29485, fracciones distintas hasta en 1.9e-3; ganancia sobre el
+  mejor cuadrado +5.002 % frente a +5.008 %; criterio de exito, igual (se cumple).
+  Mach del frente 1.117 frente a 1.113.
+- `giro_simplex`: puntos de L-BFGS y de Adam-uniforme identicos. Punto de Adam-cuadrado
+  (una iteracion antes): la dispersion de las derivadas entre intervalos activos es
+  12.7 % en vez de 7.2 %; ningun apagado por encima de los activos en los dos.
+- `giro_fuerte_rampa`: identico (211 iteraciones); solo cambian las dos hojas que comparan
+  con el punto de Adam-cuadrado.
+
+Acierto de la prediccion en todo salvo en un tiempo: `giro_grad` tardo un 12 % menos.
+Dato nuevo que la prediccion no contemplaba: la dispersion del punto de Adam-cuadrado
+pasa de 7 % a 13 % con una sola iteracion de diferencia, es decir, ese numero oscila de
+una iteracion a otra y no mide lo cerca que esta del optimo.
