@@ -571,3 +571,45 @@ requirements.txt` (sin errores, 272 paquetes, Python 3.14.4) y `pytest`:
 `111 passed in 592.02s (0:09:52)`. `git status` limpio al acabar. `run_all.py`
 no se repitio en este clon (se hizo en el clon local, mismo contenido). Esta
 nota es posterior a la etiqueta `base-v1`.
+
+## Giro: pulso de calentamiento que comprime el centro (rama `giro-pulso`, desde 2026-12-05)
+
+Cuasi-1D sobre el solver 2D (256 x 4, gamma = 5/3, periodico, van Albada, split), con una
+fuente de calentamiento P(t) g(x) centrada en x = 0 y 24 incognitas (`src/dcfd/drive.py`).
+Las predicciones se escriben aqui ANTES de cada medida; debajo, lo medido.
+
+### G1.1 Montaje (predicciones, escritas antes de ejecutar nada)
+- Numero de pasos del caso debil con dy = 8 dx y CFL 0.3: en reposo
+  CFL = 1.125 c0 dt / dx, c0 = sqrt(5/3) = 1.29099; dt <= 8.069e-4, 619.7 pasos, y el
+  primer multiplo de 40 es N = 640 (384 pasos en [0, T_p], 16 por intervalo; CFL en
+  reposo 0.2905).
+- Tope del caso fuerte (N = 2480, CFL <= 0.4): |u| + 1.125 c <= 0.4 dx / dt = 7.75.
+- dy = dx frente a dy = 8 dx, mismo dt: resultado identico BIT A BIT (diferencia 0), no
+  solo a redondeo: con el estado uniforme en y, el barrido en y resta flujos iguales
+  (F[j+1] - F[j] = 0 exacto) y devuelve el mismo estado.
+- Con E_tot = 0: identico bit a bit a `simulate` (se suma 0.0).
+- Balance de energia, masa y momento: a redondeo, error absoluto < 1e-12 (cota del test).
+- Simetria respecto a x = 0.5: a redondeo, < 1e-12. Es la prediccion menos segura: no se
+  ha comprobado antes que HLLC + van Albada mantengan la simetria especular a lo largo
+  de cientos de pasos con la fuente.
+- Checkpointing: mismo valor bit a bit; gradiente igual a mejor que 1e-12 relativo (en la
+  base, 1e-15).
+
+Medido (G1.1, malla reducida 64 x 4, 160 pasos, theta aleatorio; `tests/test_drive.py`,
+`16 passed in 77.70s`). Las siete predicciones se cumplen:
+
+| Comprobacion | E_tot = 1e-3 | E_tot = 0.05 | Cota del test |
+|---|---|---|---|
+| Balance E(T) - E(0) - E_tot | 1.1e-16 | 4.2e-17 | 1e-12 |
+| Masa, variacion | 4.3e-17 | -9.9e-17 | 1e-12 |
+| Momento total en x | 7.5e-20 | -1.1e-18 | 1e-12 |
+| Simetria respecto a x = 0.5 (maximo) | 6.7e-15 | 1.2e-14 | 1e-12 |
+| dy = dx frente a dy = 8 dx (maximo) | 0 (bit a bit) | 0 (bit a bit) | 1e-12 |
+
+- N = 640 con dy = 8 dx (1120 con dy = dx); 384 pasos en [0, T_p], 16 por intervalo; CFL
+  en reposo 0.2905; tope del caso fuerte 7.75. Como se predijo.
+- Con E_tot = 0, identico bit a bit a `simulate` (estado inicial no trivial).
+- Checkpointing: valor identico bit a bit; gradiente, diferencia relativa 3.5e-15 con el
+  tramo por defecto y 0 con tramo 7.
+- No previsto en el plan: los tests nuevos tardan 78 s (se estimo ~1 min), casi todo
+  compilacion; la bateria completa pasara de ~613 s a ~690 s.
