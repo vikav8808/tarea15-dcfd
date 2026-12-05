@@ -543,3 +543,21 @@ Errores, perdidas y numero de evaluaciones identicos a los del 2026-12-03.
   `results/`; coste medido dentro del notebook: gradiente 10.6-11.0
   simulaciones, con checkpointing 6.2-10.2, memoria anadida 36-167 MB,
   exponente 0.40.
+
+### Clon limpio (fase 6.6, 2026-12-05)
+`git clone` del repositorio local (commit `ac068f5`, rama `giro-fusion`) en otra
+carpeta, entorno virtual nuevo, sin `PYTHONPATH`, equipo enchufado.
+
+- `pip install -r requirements.txt`: sin errores, 27 s; 272 paquetes instalados
+  (los 9 fijados y sus dependencias), Python 3.14.4. No falto ninguna dependencia.
+- `pytest`: `111 passed in 591.09s (0:09:51)`.
+- `python run_all.py` entero: estado 0, 3456 s (57 min 36 s; 3424 s en el
+  repositorio de trabajo).
+- `git status` al acabar: solo cambian `cost.json`, `cost.png`,
+  `cost_segment.json`, `opt_cost.json`, `opt_lbfgs.json`, `opt_multistart.json`
+  y `opt_params.json`. En esos ficheros solo difieren los campos de tiempo
+  (hasta un 13 %) y de memoria (hasta un 5 %); todos los demas numeros y el
+  resto de `results/` salen identicos byte a byte.
+- Lo que este clon no prueba: otra maquina, otro sistema operativo ni otra
+  version de Python (misma maquina y mismo interprete del sistema; `pip` pudo
+  usar su cache de descargas).
