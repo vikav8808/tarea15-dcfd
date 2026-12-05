@@ -680,3 +680,11 @@ normalizada, gradiente completo de las 24 incognitas, con checkpointing):
   parte tardo 576 s: cada lote de 48 simulaciones con `vmap` tarda ~19 s, mas que 48
   simulaciones sueltas (48 x 0.22 = 10.5 s). En esta malla y en CPU, `vmap` no ahorra
   tiempo; el coste de G1.3 y G2.3 se recalcula con este dato antes de lanzarlos.
+
+### G1.3 Configuracion de Adam (fijada antes de lanzar, con el tiempo medido en G1.2)
+- Adam con paso constante 0.05 desde theta = 0, 500 iteraciones (1.82 s por gradiente:
+  ~15 min). No se alarga para forzar ningun resultado.
+- Prediccion: Adam mueve cada theta ~0.05 por iteracion mientras el signo de su gradiente
+  no cambie, asi que al final las diferencias entre thetas son de hasta ~25 y la fraccion
+  de energia en los dos intervalos mayores pasa del 99 %; el reparto acaba casi entero en
+  UN intervalo (el 9 o el 10).

@@ -974,6 +974,229 @@ def compute_giro_grad():
     _giro_print_gradient("caso debil", out["debil"])
 
 
+GIRO_ADAM_WEAK = dict(lr=0.05, iters=500)   # fijado antes de lanzar (1.82 s por gradiente)
+
+
+def _giro_checks(pr, U):
+    """Balance de energia, masa, momento y simetria respecto a x = 0.5 de un
+    estado final (todo por unidad de longitud en y)."""
+    from dcfd import drive
+
+    U, U0 = np.asarray(U), np.asarray(pr["U0"])
+    mirror = U[:, ::-1] * np.array([1.0, -1.0, 1.0, 1.0])[:, None, None]
+    per_length = pr["dx"] / pr["ny"]
+    return dict(energy_balance=float(drive.energy_per_length(U, pr["dx"])
+                                     - drive.energy_per_length(U0, pr["dx"])) - pr["e_tot"],
+                mass=float((U[0] - U0[0]).sum() * per_length),
+                momentum_x=float(U[1].sum() * per_length),
+                momentum_y=float(U[2].sum() * per_length),
+                mirror_symmetry=float(np.abs(U - mirror).max()),
+                y_uniformity=float(np.abs(U - U[:, :, :1]).max()))
+
+
+def _giro_summary_dict(s, i=None):
+    return {k: float(np.asarray(v) if i is None else np.asarray(v)[i]) for k, v in s.items()}
+
+
+def compute_giro_debil():
+    """G1.3: pulso debil. Tres caminos para el instante optimo (a mano,
+    respuesta lineal G_k, Adam), linealidad y barrido de pulsos cuadrados."""
+    import time
+
+    import jax
+    import jax.numpy as jnp
+
+    from dcfd import drive
+    from dcfd.optimize import run_adam
+
+    t_start = time.perf_counter()
+    pr = drive.make_problem(GIRO_E_WEAK)
+    K, dt, m = pr["n_intervals"], pr["dt"], pr["steps_per_interval"]
+    edges = np.arange(K + 1) * m * dt
+    history = jax.jit(lambda th: drive.simulate_history(pr, th))
+    history_rows = jax.jit(lambda th: drive.simulate_history(pr, th, rows=True))
+    summaries = jax.jit(jax.vmap(lambda th: drive.summary(drive.simulate_history(pr, th)[1])))
+    out = dict(e_tot=GIRO_E_WEAK, nx=pr["nx"], ny=pr["ny"], nsteps=pr["nsteps"], dt=dt, dy_over_dx=8.0,
+               n_intervals=K, steps_per_interval=m, t_end=pr["t_end"], t_pulse=pr["t_pulse"],
+               gamma=pr["gamma"], interval_edges=edges.tolist(), x=pr["x"].tolist())
+
+    # (a) a mano
+    c0 = float(np.sqrt(pr["gamma"]))
+    t_hand = pr["t_end"] - 0.5 / c0
+    out["t_hand"] = t_hand
+    out["t_hand_interval"] = int(np.searchsorted(edges, t_hand, side="right"))   # contando desde 1
+
+    # (b) respuesta lineal: toda la energia en un intervalo cada vez
+    single = summaries(drive.theta_from_fractions(np.eye(K)))
+    drive.check_physical(single, "giro_debil, un intervalo")
+    G = np.asarray(single["rho_c"]) - 1.0
+    order = np.argsort(G)[::-1]
+    out["G"] = G.tolist()
+    out["G_argmax_interval"] = int(order[0]) + 1
+    out["G_second_interval"] = int(order[1]) + 1
+    out["G_ratio_first_second"] = float(G[order[0]] / G[order[1]])
+    out["single_overpressure_max"] = float(np.max(single["p_max"])) - 1.0
+    out["single_cfl_max"] = float(np.max(single["cfl_max"]))
+    out["single_rho_min"] = float(np.min(single["rho_min"]))
+    out["single_p_min"] = float(np.min(single["p_min"]))
+
+    # comprobaciones en la malla de produccion, con todo en el intervalo del argmax
+    theta_single = drive.theta_from_fractions(np.eye(K)[order[0]])
+    U_single, h_single = history(theta_single)
+    out["checks_single_interval"] = _giro_checks(pr, U_single)
+
+    # linealidad: reparto uniforme frente a la MEDIA de los G_k
+    theta_uniform = jnp.zeros(K)
+    _, h_uniform = history(theta_uniform)
+    rho_uniform = float(h_uniform["rho_c"][-1]) - 1.0
+    out["uniform_rho_c_minus_1"] = rho_uniform
+    out["G_mean"] = float(G.mean())
+    out["linearity_deviation"] = rho_uniform / float(G.mean()) - 1.0
+    out["tie_is_legitimate"] = bool(out["G_ratio_first_second"] < 1.0 + abs(out["linearity_deviation"]))
+
+    # barrido de pulsos cuadrados: K (K + 1) / 2 pares (inicio, duracion)
+    starts, lengths, fractions = drive.square_pulses(K)
+    square = summaries(drive.theta_from_fractions(fractions))
+    drive.check_physical(square, "giro_debil, pulsos cuadrados")
+    sq = np.asarray(square["rho_c"]) - 1.0
+    best = int(np.argmax(sq))
+    out["squares"] = dict(n=len(starts), start=(starts + 1).tolist(), length=lengths.tolist(),
+                          rho_c_minus_1=sq.tolist(), best_start=int(starts[best]) + 1,
+                          best_length=int(lengths[best]), best_rho_c_minus_1=float(sq[best]),
+                          best_entropy=float(np.asarray(square["s_c"])[best]),
+                          cfl_max=float(np.max(square["cfl_max"])),
+                          # prediccion lineal: media de los G_k del pulso; diferencia
+                          # maxima en unidades del mayor G_k
+                          max_deviation_from_linear=float(np.abs(sq - fractions @ G).max() / G.max()))
+
+    # (c) Adam desde el reparto uniforme
+    scale = drive.uniform_scale(pr)
+    loss = drive.make_loss(pr, scale)
+    t0 = time.perf_counter()
+    theta_opt, values, frac_hist = jax.jit(lambda x0: run_adam(
+        loss, x0, GIRO_ADAM_WEAK["lr"], GIRO_ADAM_WEAK["iters"], record=drive.energy_fractions))(theta_uniform)
+    frac_hist = np.asarray(frac_hist)
+    seconds = time.perf_counter() - t0
+    top2 = np.sort(frac_hist, axis=1)[:, -2:].sum(axis=1)
+    frac_final = frac_hist[-1]
+    top = np.argsort(frac_final)[::-1]
+    _, h_opt = history_rows(theta_opt)
+    s_opt = drive.summary(h_opt)
+    drive.check_physical(s_opt, "giro_debil, optimo de Adam")
+    out["adam"] = dict(GIRO_ADAM_WEAK, scale=scale, seconds=seconds, loss=np.asarray(values).tolist(),
+                       theta=np.asarray(theta_opt).tolist(), fractions=frac_final.tolist(),
+                       top2_fraction=top2.tolist(), top2_fraction_final=float(top2[-1]),
+                       max_interval=int(top[0]) + 1, second_interval=int(top[1]) + 1,
+                       max_fraction=float(frac_final[top[0]]),
+                       top2_contiguous=bool(abs(int(top[0]) - int(top[1])) == 1),
+                       fractions_every_50=frac_hist[::50].tolist(),
+                       rho_c_minus_1=float(s_opt["rho_c"]) - 1.0, summary=_giro_summary_dict(s_opt))
+    out["adam"]["max_in_G_argmax"] = bool(out["adam"]["max_interval"] == out["G_argmax_interval"])
+    out["adam"]["max_in_top2_of_G"] = bool(out["adam"]["max_interval"] in
+                                           (out["G_argmax_interval"], out["G_second_interval"]))
+    out["adam"]["rho_c_over_best_square"] = out["adam"]["rho_c_minus_1"] / out["squares"]["best_rho_c_minus_1"]
+
+    # historias para la figura
+    _, h_best = history(drive.theta_from_fractions(fractions[best]))
+    skip = 4
+    out["history"] = dict(
+        t=((np.arange(pr["nsteps"]) + 1) * dt).tolist(),
+        rho_c=dict(uniforme=np.asarray(h_uniform["rho_c"]).tolist(),
+                   adam=np.asarray(h_opt["rho_c"]).tolist(),
+                   cuadrado=np.asarray(h_best["rho_c"]).tolist()),
+        s_c_final=dict(uniforme=float(h_uniform["s_c"][-1]), adam=float(h_opt["s_c"][-1]),
+                       cuadrado=float(h_best["s_c"][-1])),
+        xt_skip=skip,
+        p_row_adam=np.round(np.asarray(h_opt["p_row"])[skip - 1::skip], 9).tolist())
+    out["seconds"] = time.perf_counter() - t_start
+    _dump("giro_debil.json", out)
+
+    a, c = out["adam"], out["checks_single_interval"]
+    print(f"   (a) a mano: t* = {t_hand:.4f} (intervalo {out['t_hand_interval']})")
+    print(f"   (b) G_k: argmax en el intervalo {out['G_argmax_interval']}, segundo el "
+          f"{out['G_second_interval']}, cociente {out['G_ratio_first_second']:.5f}")
+    print("       G_k / media: " + " ".join(f"{g / G.mean():.2f}" for g in G))
+    print(f"   (c) Adam ({a['iters']} iteraciones, {a['seconds']:.0f} s): maximo en el intervalo "
+          f"{a['max_interval']} ({a['max_fraction']:.4f}), segundo el {a['second_interval']}; "
+          f"fraccion en los dos mayores {a['top2_fraction_final']:.4f}")
+    print(f"   linealidad: uniforme {rho_uniform:.6e} frente a media de G_k {G.mean():.6e}: "
+          f"desviacion {out['linearity_deviation']:+.3%}; empate legitimo: {out['tie_is_legitimate']}")
+    print(f"   mejor cuadrado de {out['squares']['n']}: inicio {out['squares']['best_start']}, "
+          f"duracion {out['squares']['best_length']}, rho_c - 1 = {out['squares']['best_rho_c_minus_1']:.6e}; "
+          f"Adam {a['rho_c_minus_1']:.6e} (cociente {a['rho_c_over_best_square']:.5f})")
+    print(f"   malla de produccion, todo en el intervalo {out['G_argmax_interval']}: balance "
+          f"{c['energy_balance']:.1e}, masa {c['mass']:.1e}, momento {c['momentum_x']:.1e}, "
+          f"simetria {c['mirror_symmetry']:.1e}; sobrepresion maxima {out['single_overpressure_max']:.4%}, "
+          f"CFL maximo {out['single_cfl_max']:.3f}")
+
+
+def _giro_steps(ax, edges, values, **kw):
+    """Funcion constante a trozos en los intervalos del pulso."""
+    ax.step(edges, np.append(values, values[-1]), where="post", **kw)
+
+
+def plot_giro_debil():
+    d = _load("giro_debil.json")
+    a, h = d["adam"], d["history"]
+    edges, K = np.array(d["interval_edges"]), d["n_intervals"]
+    width = edges[1] - edges[0]
+    centers = 0.5 * (edges[1:] + edges[:-1])
+    G = np.array(d["G"])
+    t = np.array(h["t"])
+    fig, axes = plt.subplots(1, 4, figsize=(17.5, 3.9))
+
+    ax = axes[0]   # potencia en unidades de la potencia media del pulso, E_tot / T_p
+    _giro_steps(ax, edges, np.ones(K), color=COL["forward"], label="inicial (reparto uniforme)")
+    _giro_steps(ax, edges, K * np.array(a["fractions"]), color=COL["vanalbada"],
+                label=f"óptima (Adam, {a['iters']} iteraciones)")
+    ax.axvline(d["t_hand"], color=COL["exacta"], ls="--", lw=1,
+               label=rf"$t^* = T - 0{{,}}5/c_0 = {d['t_hand']:.4f}$".replace(".", "{,}"))
+    ax.set_xlabel("tiempo, $t$")
+    ax.set_ylabel(r"potencia, $P(t)\,/\,(E_\mathrm{tot}/T_p)$")
+    ax.set_title("Potencia de calentamiento")
+    ax.legend(frameon=False, fontsize=7)
+
+    ax = axes[1]
+    ax.bar(centers, G / G.mean(), width=0.9 * width, color=COL["forward"])
+    k = d["G_argmax_interval"] - 1
+    ax.bar(centers[k], G[k] / G.mean(), width=0.9 * width, color=COL["vanalbada"],
+           label=f"máximo: intervalo {k + 1}")
+    ax.axvline(d["t_hand"], color=COL["exacta"], ls="--", lw=1, label="$t^*$ a mano")
+    ax.axhline(0.0, color=COL["exacta"], lw=0.6)
+    ax.set_xlabel("tiempo del intervalo calentado, $t$")
+    ax.set_ylabel(r"$G_k\,/\,\overline{G}$")
+    ax.set_title(r"Respuesta a un solo intervalo, $G_k = \rho_c(T) - 1$")
+    ax.legend(frameon=False, fontsize=7)
+
+    ax = axes[2]
+    sq = d["squares"]
+    for key, color, label in (("uniforme", COL["forward"], "reparto uniforme"),
+                              ("cuadrado", COL["vanleer"],
+                               f"mejor cuadrado (intervalo {sq['best_start']}, duración {sq['best_length']})"),
+                              ("adam", COL["vanalbada"], "óptima (Adam)")):
+        ax.plot(t, 1e3 * (np.array(h["rho_c"][key]) - 1.0), color=color, label=label,
+                ls="--" if key == "cuadrado" else "-")
+    ax.axvline(d["t_end"], color=COL["exacta"], ls=":", lw=1)
+    ax.set_xlabel("tiempo, $t$")
+    ax.set_ylabel(r"densidad central, $(\rho_c - 1)\times 10^{3}$")
+    ax.set_title("Densidad media en $|x - 0{,}5| < 0{,}02$")
+    ax.legend(frameon=False, fontsize=7)
+
+    ax = axes[3]
+    p = 1e2 * (np.array(h["p_row_adam"]) - 1.0)
+    lim = np.abs(p).max()
+    im = ax.imshow(p, origin="lower", aspect="auto", extent=(0, 1, 0, d["t_end"]),
+                   cmap="RdBu_r", vmin=-lim, vmax=lim)
+    fig.colorbar(im, ax=ax, label=r"sobrepresión, $(p - 1)\times 10^{2}$")
+    ax.axvline(0.5, color=COL["exacta"], ls=":", lw=0.8)
+    ax.set_xlabel("$x$")
+    ax.set_ylabel("tiempo, $t$")
+    ax.set_title("Diagrama $x$–$t$ de la presión (pulso óptimo)")
+    fig.suptitle(rf"Pulso débil ($E_\mathrm{{tot}} = {d['e_tot']:g}$, {d['nx']} × {d['ny']}, "
+                 rf"{d['nsteps']} pasos, $\gamma = 5/3$, van Albada)")
+    _save(fig, "giro_debil.png")
+
+
 def _no_plot():
     pass
 
@@ -1014,6 +1237,7 @@ PARTS = {
     "cfl_history": ("optimizacion", compute_cfl_history, _no_plot, "cfl_history.json"),
     # --- giro
     "giro_grad": ("giro", compute_giro_grad, _no_plot, "giro_grad.json"),
+    "giro_debil": ("giro", compute_giro_debil, plot_giro_debil, "giro_debil.json, giro_debil.png"),
 }
 
 
