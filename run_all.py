@@ -474,6 +474,7 @@ def plot_cost():
 def compute_opt_params():
     """Problema A: recuperar los 4 parametros del pulso. Tarda ~7,5 min
     (la mayor parte, las 8 partidas en paralelo con vmap)."""
+    import time
     from dcfd import optimize as opt
 
     lr, iters = 0.02, 400
@@ -482,7 +483,9 @@ def compute_opt_params():
     for lim in ("vanalbada", "vanleer"):
         P = opt.make_problem_a(limiter=lim)
         g, table = opt.gradient_table(P["loss"], P["theta_ref"])
+        t0 = time.perf_counter()
         r = opt.solve_a(P, P["theta_ref"], lr=lr, iters=iters)
+        seconds = time.perf_counter() - t0   # tiempo de pared, compilacion incluida
         err = np.abs(r["theta_hist"] - np.asarray(P["theta_true"])).max(axis=1)
         inside = err < opt.TOL_CONVERGED
         out["runs"][lim] = dict(
@@ -491,7 +494,7 @@ def compute_opt_params():
             loss=r["loss"].tolist(), theta_hist=r["theta_hist"].tolist(),
             phys_final=np.asarray(opt.to_phys(r["theta"])).tolist(),
             scaled_error_final=float(err[-1]),
-            converged=bool(opt.converged(r["theta"], P["theta_true"])),
+            converged=bool(opt.converged(r["theta"], P["theta_true"])), seconds=seconds,
             # primera iteracion a partir de la cual el error no vuelve a pasar del 1 %
             iter_within_tol=int(len(err) - np.argmin(inside[::-1])) if inside[-1] else None,
             cfl_final=opt.final_cfl(P, r["theta"]))
@@ -500,10 +503,12 @@ def compute_opt_params():
     seeds = list(range(8))
     P = opt.make_problem_a(checkpoint=True)
     starts = opt.sample_starts(seeds)
+    t0 = time.perf_counter()
     m = opt.solve_a_multistart(P, starts, lr=lr, iters=iters)
+    seconds = time.perf_counter() - t0       # tiempo de pared, compilacion incluida
     ok = opt.converged(m["theta"], P["theta_true"])
     multi = dict(lr=lr, iters=iters, seeds=seeds, box=[list(b) for b in opt.BOX],
-                 n_converged=int(ok.sum()), converged=ok.tolist(),
+                 n_converged=int(ok.sum()), converged=ok.tolist(), seconds=seconds,
                  phys_start=np.asarray(opt.to_phys(starts)).tolist(),
                  phys_final=np.asarray(opt.to_phys(m["theta"])).tolist(),
                  scaled_error_final=np.abs(m["theta"] - np.asarray(P["theta_true"])).max(axis=1).tolist(),

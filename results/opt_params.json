@@ -2898,6 +2898,7 @@
    ],
    "scaled_error_final": 8.142264640298436e-11,
    "converged": true,
+   "seconds": 71.80132434899951,
    "iter_within_tol": 81,
    "cfl_final": 0.27901099012666425
   },
@@ -5784,6 +5785,7 @@
    ],
    "scaled_error_final": 6.130291829720136e-10,
    "converged": true,
+   "seconds": 83.63194031800049,
    "iter_within_tol": 80,
    "cfl_final": 0.27894984293316405
   }
