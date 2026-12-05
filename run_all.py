@@ -1759,6 +1759,76 @@ def compute_giro_fuerte():
     print(f"   forma del optimo: {c['optimum']['shape']}")
 
 
+def plot_giro_fuerte():
+    d = _load("giro_fuerte.json")
+    c, h = d["comparison"], d["history"]
+    edges, K = np.array(d["interval_edges"]), d["n_intervals"]
+    best = d["runs"][d["best"]]
+    k = np.arange(K)
+    sq = c["square"]
+    square = ((k >= sq["start"] - 1) & (k < sq["start"] - 1 + sq["length"])) / sq["length"]
+    t = np.array(h["t"])
+    fig, axes = plt.subplots(2, 3, figsize=(15.5, 8.0))
+
+    ax = axes[0, 0]   # potencia en unidades de la potencia media del pulso, E_tot / T_p
+    _giro_steps(ax, edges, K * square, color=COL["vanleer"],
+                label=f"mejor cuadrado (inicio {sq['start']}, duración {sq['length']})")
+    method = {"lbfgs": "L-BFGS", "adam": "Adam"}
+    run_name = lambda name, r: f"{name.replace('_adam', '')} ({method[r['method']]})"
+    _giro_steps(ax, edges, K * np.array(best["fractions"]), color=COL["vanalbada"],
+                label=f"mejor resultado: partida {run_name(d['best'], best)}")
+    ax.set_xlabel("tiempo, $t$")
+    ax.set_ylabel(r"potencia, $P(t)\,/\,(E_\mathrm{tot}/T_p)$")
+    ax.set_title("Potencia de calentamiento")
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+
+    ax = axes[0, 1]
+    styles = {"cuadrado": "-", "uniforme": "--", "rampa": "-.", "aleatoria": ":"}
+    for name, r in d["runs"].items():
+        if "rho_c" in r:
+            ax.plot(np.arange(len(r["rho_c"])), r["rho_c"], styles.get(name.replace("_adam", ""), "-"),
+                    color=COL["vanalbada"] if name == d["best"] else COL["forward"],
+                    label=f"{run_name(name, r)}: {r['rho_c_final']:.3f}")
+    ax.axhline(sq["rho_c"], color=COL["vanleer"], lw=1, label=f"mejor cuadrado: {sq['rho_c']:.3f}")
+    ax.set_xlabel("iteración")
+    ax.set_ylabel(r"densidad central final, $\rho_c(T)$")
+    ax.set_title("Historia de la optimización")
+    ax.legend(frameon=False, fontsize=8)
+
+    ax = axes[0, 2]
+    ax.plot(t, h["rho_c_cuadrado"], color=COL["vanleer"], label="mejor cuadrado")
+    ax.plot(t, h["rho_c_optimo"], color=COL["vanalbada"], label="mejor resultado")
+    ax.axvline(d["t_end"], color=COL["exacta"], ls=":", lw=1)
+    ax.set_xlabel("tiempo, $t$")
+    ax.set_ylabel(r"densidad central, $\rho_c$")
+    ax.set_title("Densidad media en $|x - 0{,}5| < 0{,}02$")
+    ax.legend(frameon=False, fontsize=8)
+    ax.set_xlim(0.3, d["t_end"] * 1.01)
+
+    p_all = np.log10(np.concatenate([np.array(h["p_row_cuadrado"]), np.array(h["p_row_optimo"])]))
+    for ax, key, title in ((axes[1, 0], "cuadrado", "mejor cuadrado"), (axes[1, 1], "optimo", "mejor resultado")):
+        im = ax.imshow(np.log10(np.array(h[f"p_row_{key}"])), origin="lower", aspect="auto",
+                       extent=(0, 1, 0, d["t_end"]), cmap="magma", vmin=p_all.min(), vmax=p_all.max())
+        fig.colorbar(im, ax=ax, label=r"presión, $\log_{10} p$")
+        ax.axvline(0.5, color="w", ls=":", lw=0.8)
+        ax.set_xlabel("$x$")
+        ax.set_ylabel("tiempo, $t$")
+        ax.set_title(f"Diagrama $x$–$t$ de la presión ({title})")
+
+    ax = axes[1, 2]
+    ax.plot(t, h["s_c_cuadrado"], color=COL["vanleer"], label="mejor cuadrado")
+    ax.plot(t, h["s_c_optimo"], color=COL["vanalbada"], label="mejor resultado")
+    ax.axvline(d["t_end"], color=COL["exacta"], ls=":", lw=1)
+    ax.set_xlabel("tiempo, $t$")
+    ax.set_ylabel(r"entropía central, $p/\rho^{\gamma}$")
+    ax.set_title("Entropía media en $|x - 0{,}5| < 0{,}02$")
+    ax.legend(frameon=False, fontsize=8)
+    ax.set_xlim(0.3, d["t_end"] * 1.01)
+    fig.suptitle(rf"Pulso fuerte ($E_\mathrm{{tot}} = {d['e_tot']:g}$, $T_p = {d['t_pulse']:g}$, "
+                 rf"$K = {K}$, 256 × 4, {d['nsteps']} pasos, $\gamma = 5/3$, van Albada)")
+    _save(fig, "giro_fuerte.png")
+
+
 def _no_plot():
     pass
 
@@ -1804,7 +1874,8 @@ PARTS = {
     "giro_barrido": ("giro", compute_giro_barrido, _no_plot, "giro_barrido.json"),
     "giro_grad_fuerte": ("giro", compute_giro_grad_fuerte, _no_plot,
                          "giro_grad.json (necesita giro_barrido.json)"),
-    "giro_fuerte": ("giro", compute_giro_fuerte, _no_plot, "giro_fuerte.json (necesita giro_barrido.json)"),
+    "giro_fuerte": ("giro", compute_giro_fuerte, plot_giro_fuerte,
+                    "giro_fuerte.json, giro_fuerte.png (necesita giro_barrido.json)"),
 }
 
 

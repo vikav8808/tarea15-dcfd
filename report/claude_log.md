@@ -896,3 +896,71 @@ incognitas, con checkpointing):
   bastan para converger. La aleatoria, peor o igual.
 - Prediccion, metodo: menos de 2 evaluaciones por iteracion de media; no hace falta el
   plan B. CFL maximo del optimo < 0.4.
+
+Medido (G2.3, `python run_all.py giro_fuerte`, 4518 s; `results/giro_fuerte.json`, figura
+`results/giro_fuerte.png`). Presupuesto de 75 min agotado; las dos ejecuciones de Adam
+NO han convergido.
+
+| Ejecucion | Iteraciones | Evaluaciones | Tiempo | rho_c(T) | s_c | CFL max. | rho min. | norma del gradiente al final |
+|---|---|---|---|---|---|---|---|---|
+| Mejor cuadrado del barrido (referencia) | - | - | - | 2.4683 | 1.0720 | 0.232 | 0.192 | - |
+| L-BFGS desde el mejor cuadrado | 70 | 132 | 1019 s | 2.5356 | 1.0423 | 0.236 | 0.190 | 4.3e-10 |
+| Plan B: Adam desde el mejor cuadrado | 211 | 211 | 1730 s | 2.5919 | 1.0093 | 0.295 | 0.115 | 1.3e-2 |
+| Plan B: Adam desde uniforme | 207 | 207 | 1699 s | 2.4712 | 1.0429 | 0.230 (0.375 en la partida) | 0.051 en la partida | 1.4e-2 |
+
+(Norma del gradiente en las partidas: 0.099 en el mejor cuadrado y 0.313 en uniforme.)
+
+- Plan B activado en la primera partida. L-BFGS cumplio la condicion "la perdida no baja
+  en 10 iteraciones" en la iteracion 70. Medido despues: no era un atasco de la busqueda
+  lineal (1.89 evaluaciones por iteracion de media, maximo 20 en una) sino CONVERGENCIA a
+  un punto estacionario: la norma del gradiente alli es 4.3e-10 (0.099 en la partida) y
+  rho_c no cambia desde la iteracion 60. Ese punto tiene la energia en tres intervalos
+  (57 % en el 20, 12 % en el 23, 31 % en el 24) y el resto con fraccion ~0: con softmax,
+  un intervalo apagado tiene gradiente nulo. La condicion del plan B, tal como se fijo,
+  no distingue convergencia de atasco; se aplico tal cual.
+- Consecuencia: las partidas "rampa" y "aleatoria" NO se han ejecutado (ni con L-BFGS ni
+  con Adam): el plan B las sustituyo por Adam desde el mejor cuadrado y desde uniforme.
+- Mejor resultado: Adam desde el mejor cuadrado. rho_c = 2.5919 frente a 2.4683 del mejor
+  cuadrado (+5.0 %) y s_c = 1.0093 frente a 1.0720. Criterio de exito fijado de antemano
+  (mas densidad y menos entropia central que el mejor cuadrado con la misma energia):
+  CUMPLIDO. Sigue subiendo al cortar (+1e-4 por iteracion en las ultimas 10).
+- Adam desde uniforme llega a 2.4712 (+0.1 % sobre el mejor cuadrado) con s_c = 1.0429, y
+  tambien sigue subiendo (+1.7e-4 por iteracion).
+- Las ejecuciones NO acaban en el mismo pulso: diferencia maxima de fraccion entre ellas
+  0.43, 0.45 y 0.56; rho_c entre 2.471 y 2.592 (4.8 % de diferencia).
+- Forma del mejor resultado: energia entre los intervalos 10 y 24 (99.95 %), nada antes
+  de t = 0.11 ni despues de 0.30; maximo en el ultimo intervalo activo (el 24, 30.4 %);
+  centro de energia del tramo activo en 0.77 (0 = principio, 1 = final). Fracciones (%)
+  de los intervalos 12 a 24: 0.6, 2.6, 6.6, 2.0, 1.2, 2.7, 11.3, 0.4, 14.4, 5.2, 9.5,
+  12.8, 30.4. Creciente en conjunto, NO monotona (10 subidas y 4 bajadas).
+- Choque de cabeza y Rankine-Hugoniot:
+  - Mejor cuadrado: Mach al llegar al centro 1.545, llegada en t = 0.4850; un choque de
+    ese Mach comprime 1.772 y con su reflexion 2.861 (s = 1.0844). Medido en T = 0.5:
+    2.468 y s_c = 1.072 (T llega 0.015 despues del choque; la ventana no esta toda
+    detras del choque reflejado).
+  - Mejor resultado: el frente de cabeza es debil, Mach 1.113 (llegada 0.4784); un choque
+    de ese Mach y su reflexion darian solo 1.355 (s = 1.0017). La densidad medida, 2.592,
+    es casi el doble: la compresion no la hace un choque y su reflexion, sino una
+    sucesion de ondas detras del frente de cabeza, con entropia central 1.0093. El
+    seguimiento del frente es aqui menos fiable (residuo del ajuste 2.1e-3 frente a
+    2.0e-4 en el cuadrado; salto de densidad medido un 6 % mayor que el de su Mach).
+  - Contexto: limites de Mach infinito con gamma = 5/3, 4 (un choque) y 10 (con
+    reflexion). Los dos casos quedan muy lejos.
+- Sin valores no fisicos en ninguna iteracion (rho minima 0.051, p minima 0.99997); CFL
+  maximo 0.375, en la partida uniforme. No se hace G2.4 (van Leer).
+
+Predicciones de G2.3:
+- "Rampa creciente, tramo activo que acaba entre los intervalos 22 y 26, maximo al final,
+  centro de energia > 0.5": cumplida (acaba en el 24, maximo en el 24, 0.77), con el
+  matiz de que no es monotona.
+- "rho_c entre 2.8 y 3.3": FALLADA (2.592; la optimizacion no ha convergido, asi que no
+  se sabe cuanto falta). "s_c entre 1.03 y 1.06": FALLADA, es menor (1.0093).
+- "Criterio de exito: se cumple": cumplida.
+- "Las partidas acaban a menos de un 2 % entre si pero no en el mismo pulso": la primera
+  mitad FALLADA (4.8 %), la segunda cumplida; solo hay dos partidas distintas.
+- "Menos de 2 evaluaciones por iteracion; no hace falta el plan B": la primera mitad
+  cumplida (1.89), la segunda FALLADA.
+- "CFL maximo del optimo < 0.4": cumplida (0.295).
+- Error de Claude en la figura: la primera version rotulaba el mejor resultado como
+  "L-BFGS" y el panel de la historia como "cuatro partidas"; es Adam y son tres
+  ejecuciones. Detectado al mirar la figura; corregido antes del commit.
