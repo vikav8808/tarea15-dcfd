@@ -1,5 +1,9 @@
 # Tarea 15 — CFD diferenciable con JAX
 
+**Autora:** Viktoria Kvartyuk  
+**Asignatura:** Métodos Numéricos Avanzados, Máster en Ciencia y Tecnología Nuclear (UPM); trabajo «CFD con LLMs» (prof. Pedro Velarde)  
+**Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa).
+
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
     pytest -q            # 111 tests, unos 11 minutos
