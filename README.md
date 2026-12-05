@@ -6,8 +6,8 @@
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
-    pytest -q            # 111 tests, unos 11 minutos
-    python run_all.py    # regenera resultados y figuras en results/ (unos 57 minutos)
+    pytest -q            # 131 tests (111 de la base, 16 de drive y 4 de shock), unos 11 minutos (668 s)
+    python run_all.py    # regenera resultados y figuras en results/ (unos 57 minutos la base; con el grupo giro, unas 3 h y media)
 
 Con ROS 2 cargado en la terminal, `pytest` necesita:
 
@@ -47,6 +47,39 @@ portatil enchufado y en CPU: 3424 s (57 min 4 s) en total.
 | | `opt_hessian` | `opt_hessian.json`: espectro del hessiano de B (necesita `opt_field.json`) | 1 min 28 s |
 | | `opt_lbfgs` | `opt_lbfgs.json`: problema B con L-BFGS y coste frente a Adam | 10 min 46 s |
 | | `cfl_history` | `cfl_history.json`: CFL a lo largo de la optimizacion | 3 min 14 s |
+
+### Grupo `giro`: pulso de calentamiento (rama `giro-pulso`)
+
+Problema cuasi-1D sobre el mismo solver (256 x 4, gamma = 5/3, periodico, van Albada,
+split): una fuente de calentamiento `P(t) g(x)` centrada en x = 0, con `P(t)` constante
+a trozos (softmax de `theta`), y se maximiza la densidad media en |x - 0,5| < 0,02 en
+T = 0,5. Codigo en `src/dcfd/drive.py` (fuente, perdida, diagnosticos) y
+`src/dcfd/shock.py` (Rankine-Hugoniot y seguimiento del frente, solo NumPy).
+
+Los 57 minutos de arriba son los de la base (`python run_all.py validacion gradiente
+coste optimizacion`). En esta rama, `python run_all.py` sin argumentos ejecuta ademas el
+grupo `giro`; solo el giro: `python run_all.py giro`. Tiempos medidos el 2026-12-05 al
+calcular cada parte por separado (portatil enchufado, CPU, 8 hilos); suman 9212 s
+(2 h 33 min 32 s).
+
+| Parte | Que genera en `results/` | Tiempo |
+|---|---|---|
+| `giro_grad` | `giro_grad.json` (bloque `debil`): gradiente frente a diferencias finitas por `h`, modo directo frente a inverso, ruido de redondeo | 9 min 36 s |
+| `giro_medidas` | `giro_medidas.json`: desplazamiento del maximo con E_tot, E_tot/10 y E_tot/100 | 52 s |
+| `giro_debil` | `giro_debil.json`, `giro_debil.png`: caso debil (E_tot = 1,2e-3, 24 intervalos), 300 pulsos cuadrados y Adam (500 iteraciones) | 16 min 8 s |
+| `giro_barrido` | `giro_barrido.json`: barrido de E_tot y de la ventana del pulso, CFL de los pulsos cuadrados, choque y Rankine-Hugoniot | 16 min 15 s |
+| `giro_grad_fuerte` | `giro_grad.json` (bloque `fuerte`): gradiente del caso fuerte (necesita `giro_barrido.json`) | 5 min 46 s |
+| `giro_fuerte` | `giro_fuerte.json`, `giro_fuerte.png`: caso fuerte (E_tot = 0,8, 36 intervalos, 2480 pasos), L-BFGS y Adam | 1 h 15 min 18 s |
+| `giro_simplex` | `giro_simplex.json`: condiciones de optimo en el simplex de los puntos finales (necesita `giro_fuerte.json`) | 36 s |
+| `giro_rampa` | `giro_fuerte_rampa.json`, `giro_fuerte_rampa.png`: Adam desde la partida rampa | 29 min 1 s |
+
+- `giro_fuerte` se corta por presupuesto de tiempo (4500 s): el numero de iteraciones de
+  Adam depende de la maquina.
+- `python run_all.py giro --sufijo=_rerun` escribe y lee los ficheros con ese sufijo
+  (`giro_fuerte_rerun.json`, ...), sin tocar los que ya hay.
+- Limitaciones del giro, cada una con su medida: `report/limitaciones_giro.md`.
+
+### Uso
 
     python run_all.py --lista            # grupos, partes y ficheros
     python run_all.py cost convergence   # solo esas partes (recalcula y dibuja)

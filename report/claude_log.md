@@ -1047,3 +1047,22 @@ tocan). Adam, paso 0.05, 211 iteraciones (1716 s), sin alargar. Tabla de G2 comp
   no el mismo pulso; rho_c entre 2.40 y 2.55; s_c entre 1.02 y 1.05; CFL maximo entre
   0.35 y 0.45, en la partida). Matiz: el maximo de potencia no esta en el ultimo
   intervalo activo sino en el 22.
+
+### Punto 3 (2026-12-05): pytest completo, README y limitaciones
+
+Prediccion (antes de lanzarlo): 131 tests (111 + 16 de `test_drive.py` + 4 de
+`test_shock.py`), todos pasan, unos 690 s (613 s de la base + 78 s de los nuevos).
+
+Medido (`env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q`,
+portatil enchufado, lanzado a las 17:01:49):
+
+    131 passed in 668.09s (0:11:08)
+
+Acierto en el numero y en que pasan; el tiempo, 22 s menos que la suma prevista.
+
+Error de Claude al escribir el README: la primera redaccion decia que el grupo `giro`
+no entra en `python run_all.py` sin argumentos. Es falso: sin argumentos se ejecutan
+todas las partes de `PARTS`, incluidas las del giro. Detectado al leer el `main` de
+`run_all.py` antes del commit; corregido en el README (no se ha cambiado el codigo).
+
+Limitaciones del giro, cada una con su medida: `report/limitaciones_giro.md`.
