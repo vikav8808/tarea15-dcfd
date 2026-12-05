@@ -125,13 +125,13 @@ def plot_pulse():
     n = 128
     U0, d = cases.pressure_pulse(n)
     dt, nsteps = time_grid(U0, 0.2, d, d, cfl=0.3)
-    U = simulate_jit(U0, dt, nsteps, d, d)
+    U = simulate_jit(U0, dt, nsteps, d, d, limiter="vanleer")
     fig, ax = plt.subplots(figsize=(4.4, 3.6))
     im = ax.imshow(np.asarray(U[0]).T, origin="lower", extent=(0, 1, 0, 1), cmap="viridis")
     fig.colorbar(im, ax=ax, label=r"densidad $\rho$")
     ax.set_xlabel("$x$")
     ax.set_ylabel("$y$")
-    ax.set_title("Pulso de presión 2D, $t = 0{,}2$")
+    ax.set_title("Pulso de presión 2D, $t = 0{,}2$\nMUSCL-HLLC, limitador de van Leer", fontsize=10)
     _save(fig, "pulse.png")
 
 
@@ -230,11 +230,10 @@ def plot_gradcheck():
             table = np.array(r["table"])
             ax.loglog(table[:, 0], np.maximum(table[:, 2], 1e-16), "o-", ms=3,
                       color=COL[lim], label=LIMITER_NAME[lim])
-        ax.axhline(1e-6, color=COL["exacta"], ls="--", lw=1, label=r"requisito $10^{-6}$")
         ax.set_xlabel("paso de las diferencias finitas, $h$")
         ax.set_ylabel("error relativo de la derivada direccional")
         ax.set_title(titles[state] + " (dirección aleatoria)", fontsize=10)
-    axes[0].legend(frameon=False, fontsize=8)
+    axes[1].legend(frameon=False, fontsize=8)
     ax = axes[2]
     for scheme, color in (("split", COL["vanalbada"]), ("unsplit", COL["forward"])):
         rows = data["full"][scheme]["table"]
@@ -243,7 +242,7 @@ def plot_gradcheck():
     ax.axvspan(min(crit["h_requirement"]), max(crit["h_requirement"]), color="0.9",
                label="$h$ donde se exige el requisito")
     ax.axvline(crit["h_cube"], color=COL["grad"], ls=":", lw=1, label=r"$h = \varepsilon^{1/3}$ (no cumple)")
-    ax.axhline(1e-6, color=COL["exacta"], ls="--", lw=1)
+    ax.axhline(1e-6, color=COL["exacta"], ls="--", lw=1, label=r"requisito $10^{-6}$")
     ax.set_xlabel("paso de las diferencias finitas, $h$")
     ax.set_ylabel(r"$\|g_{AD} - g_{DF}\| / \|g_{AD}\|$")
     ax.set_title("Estado suave, van Albada: gradiente completo", fontsize=10)
@@ -451,9 +450,9 @@ def plot_cost():
         if mode != "forward":
             extra = np.array([r["run_peak_mb"] - r["rss_before_runs_mb"] for r in rows])
             a2.loglog(steps, extra, "o-", color=COL[mode], label=labels[mode])
-            ref, name = ((steps / steps[0]) ** 1.0, r"$\propto n$") if mode == "grad" else \
-                        ((steps / steps[0]) ** 0.5, r"$\propto \sqrt{n}$")
-            a2.loglog(steps, extra[0] * ref, ":", color=COL[mode], lw=1, label=name)
+            if mode == "grad":  # referencia lineal solo para el gradiente normal
+                a2.loglog(steps, extra[0] * steps / steps[0], ":", color=COL[mode], lw=1,
+                          label=r"$\propto n$")
         a3.loglog(steps, [r["t_run"] for r in rows], "o-", color=COL[mode], label=labels[mode])
     a1.set_ylabel("memoria pico del proceso, VmHWM (MB)")
     a1.set_title("Memoria pico (incluye compilación)")
@@ -773,12 +772,12 @@ def plot_opt_field():
     for ax, field, title in ((axes[1], rho_true, r"$\rho_0$ verdadera"),
                              (axes[2], np.array(r["rho"]), r"$\rho_0$ recuperada")):
         im = ax.imshow(field.T, origin="lower", extent=ext, vmin=vmin, vmax=vmax, cmap="viridis")
-        fig.colorbar(im, ax=ax, fraction=0.046)
+        fig.colorbar(im, ax=ax, fraction=0.046, label=r"densidad inicial $\rho_0$")
         ax.set_title(title)
     diff = np.array(r["rho"]) - rho_true
     lim = np.abs(diff).max()
     im = axes[3].imshow(diff.T, origin="lower", extent=ext, vmin=-lim, vmax=lim, cmap="RdBu_r")
-    fig.colorbar(im, ax=axes[3], fraction=0.046)
+    fig.colorbar(im, ax=axes[3], fraction=0.046, label=r"diferencia de $\rho_0$")
     axes[3].set_title("recuperada − verdadera")
     for ax in axes[1:]:
         ax.set_xlabel("$x$")
@@ -801,7 +800,7 @@ def plot_opt_field():
                            (axes[3], rr, "error de $\\rho_0$, con suavidad")):
         im = ax.imshow((np.array(res["rho"]) - rho_true).T, origin="lower", extent=ext,
                        vmin=-lim, vmax=lim, cmap="RdBu_r")
-        fig.colorbar(im, ax=ax, fraction=0.046)
+        fig.colorbar(im, ax=ax, fraction=0.046, label=r"diferencia de $\rho_0$")
         ax.set_title(title)
         ax.set_xlabel("$x$")
         ax.set_ylabel("$y$")
