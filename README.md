@@ -59,8 +59,8 @@ T = 0,5. Codigo en `src/dcfd/drive.py` (fuente, perdida, diagnosticos) y
 Los 57 minutos de arriba son los de la base (`python run_all.py validacion gradiente
 coste optimizacion`). En esta rama, `python run_all.py` sin argumentos ejecuta ademas el
 grupo `giro`; solo el giro: `python run_all.py giro`. Tiempos medidos el 2026-12-05 al
-calcular cada parte por separado (portatil enchufado, CPU, 8 hilos); suman 9212 s
-(2 h 33 min 32 s).
+calcular cada parte por separado (portatil enchufado, CPU, 8 hilos); suman 9220 s
+(2 h 33 min 40 s).
 
 | Parte | Que genera en `results/` | Tiempo |
 |---|---|---|
@@ -72,6 +72,7 @@ calcular cada parte por separado (portatil enchufado, CPU, 8 hilos); suman 9212 
 | `giro_fuerte` | `giro_fuerte.json`, `giro_fuerte.png`: caso fuerte (E_tot = 0,8, 36 intervalos, 2480 pasos), L-BFGS y Adam | 1 h 15 min 18 s |
 | `giro_simplex` | `giro_simplex.json`: condiciones de optimo en el simplex de los puntos finales (necesita `giro_fuerte.json`) | 36 s |
 | `giro_rampa` | `giro_fuerte_rampa.json`, `giro_fuerte_rampa.png`: Adam desde la partida rampa | 29 min 1 s |
+| `giro_refino` | `giro_refino.json`: desplazamiento del maximo del caso debil con nx = 128, 256 y 512 | 8 s |
 
 - `giro_fuerte` se corta por presupuesto de tiempo (4500 s): el numero de iteraciones de
   Adam depende de la maquina.

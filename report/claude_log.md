@@ -1066,3 +1066,48 @@ todas las partes de `PARTS`, incluidas las del giro. Detectado al leer el `main`
 `run_all.py` antes del commit; corregido en el README (no se ha cambiado el codigo).
 
 Limitaciones del giro, cada una con su medida: `report/limitaciones_giro.md`.
+
+### Punto 4 (2026-12-05): refinamiento del desplazamiento de G1. Prediccion ANTES de medir
+
+Medida: el mismo pulso de `giro_medidas` (toda la energia en el intervalo 10, E_tot / 100
+= 1.2e-5, T = 0.625), con nx = 128, 256 y 512 y el mismo CFL (400, 800 y 1600 pasos;
+8, 16 y 32 pasos por intervalo); instante del maximo de rho_c y desplazamiento
+0.5 / c0 - (t_max - t_emision). A esta amplitud la parte de amplitud finita es
+a * E_tot = 8e-6, despreciable frente a los 9.3e-4 medidos en nx = 256.
+
+Criterio, fijado antes:
+- desplazamiento que baja ~4 veces al duplicar nx (~ dx^2): error de fase del esquema;
+- baja ~2 veces (~ dx, constante en pasos del solver): error de primer orden (la fuente
+  se suma despues de cada paso, o el recorte del limitador en el maximo);
+- no cambia: no es del esquema (geometria de la fuente y de la ventana, o la estimacion).
+
+Prediccion de Claude: cambia al refinar y baja, con un factor entre 2 y 4 por cada
+duplicacion (nx = 128: entre 1.9e-3 y 3.7e-3; nx = 512: entre 2.3e-4 y 4.6e-4). Apuesta
+concreta: mas cerca de 2 (constante en pasos, ~ +1.2 pasos en las tres mallas).
+Duda escrita antes de medir: el signo. Sumar la fuente al final del paso retrasa la
+emision dt / 2 y daria desplazamiento negativo, y lo medido es positivo; por eso la
+prediccion del factor 2 es debil.
+
+Medido despues (`python run_all.py giro_refino`, 8 s, `results/giro_refino.json`):
+
+         nx   pasos  celdas   CFL     t_max     desplaz.   en pasos   rho_c max - 1
+        128    400     6   0.2905  0.503132  +2.917e-03  +1.867   5.4322e-05
+        256    800    10   0.2905  0.505121  +9.273e-04  +1.187   5.8417e-05
+        512   1600    20   0.2905  0.505878  +1.700e-04  +0.435   5.8910e-05
+       cocientes del desplazamiento: 128/256 = 3.145, 256/512 = 5.456
+       Richardson con las tres mallas: orden 1.39, limite -2.96e-04 (extrapolacion, sin residuo)
+
+- La fila de nx = 256 repite la de `giro_medidas` (+9.27e-4).
+- Acierto: el desplazamiento cambia al refinar y baja (17 veces entre 128 y 512). Segun
+  el criterio fijado antes, es error del esquema, no de la geometria ni de la estimacion.
+- Acierto a medias: el factor 128/256 (3.1) cae en el intervalo previsto; el 256/512
+  (5.5) no (nx = 512 previsto entre 2.3e-4 y 4.6e-4, medido 1.7e-4).
+- Fallo: la apuesta concreta. No es constante en pasos (+1.87, +1.19, +0.43): no es un
+  error proporcional a dt. Tampoco es dx^2 limpio (los cocientes serian 4 y 4).
+- No medido: el orden y el limite. Los dos cocientes son distintos, asi que tres mallas
+  no bastan; la extrapolacion (orden 1.39, limite -3.0e-4) no tiene residuo y no se usa
+  como resultado. No se sabe si el desplazamiento tiende a 0 o a un valor pequeno.
+- Diferencia entre mallas que no es solo resolucion: la ventana |x - 0.5| < 0.02 tiene
+  6, 10 y 20 celdas (anchura 0.047, 0.039 y 0.039): en nx = 128 es un 20 % mas ancha.
+- Primera ejecucion: la columna "celdas" salia 0 (contaba la suma de los pesos
+  normalizados, no las celdas). Corregido antes del commit; los demas numeros no cambian.

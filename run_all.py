@@ -1292,6 +1292,54 @@ def compute_giro_medidas():
     print(f"   estimacion de a: {r['a_estimate']:.4f}; a / estimacion = {r['a_over_estimate']:.3f}")
 
 
+def compute_giro_refino():
+    """Punto 4: el desplazamiento del maximo de rho_c del caso debil (toda la
+    energia en el intervalo 10, E_tot / 100) con nx = 128, 256 y 512 y el mismo
+    CFL. Si es error del esquema, cambia al refinar."""
+    import jax
+
+    from dcfd import drive
+
+    interval, gamma = 10, drive.GAMMA_DRIVE
+    c0 = float(np.sqrt(gamma))
+    e = GIRO_E_WEAK * 0.01
+    rows = []
+    for nx in (128, 256, 512):
+        pr = drive.make_problem(e, nx=nx, nsteps=800 * nx // 256, t_end=0.625)   # mismo CFL
+        theta = drive.theta_from_fractions(np.eye(24)[interval - 1])
+        _, h = jax.jit(lambda th: drive.simulate_history(pr, th))(theta)
+        rho_c = np.asarray(h["rho_c"])
+        t = (np.arange(pr["nsteps"]) + 1) * pr["dt"]
+        i = int(np.argmax(rho_c))
+        a2, a1, _ = np.polyfit(t[i - 1:i + 2], rho_c[i - 1:i + 2], 2)
+        t_max = float(-a1 / (2.0 * a2))
+        t_emit = (interval - 0.5) * pr["steps_per_interval"] * pr["dt"]
+        shift = 0.5 / c0 - (t_max - t_emit)
+        rows.append(dict(nx=nx, nsteps=pr["nsteps"], dt=pr["dt"], dx=pr["dx"],
+                         steps_per_interval=pr["steps_per_interval"],
+                         cells_in_window=int(np.count_nonzero(np.asarray(pr["mask"]))),
+                         cfl_max=float(np.asarray(h["cfl"]).max()),
+                         t_max=t_max, t_max_sample=float(t[i]), t_emit=t_emit, shift=shift,
+                         shift_in_steps=shift / pr["dt"], rho_c_max=float(rho_c[i]) - 1.0))
+    sh = [r["shift"] for r in rows]
+    # extrapolacion de Richardson con tres mallas, s = s_inf + C dx^p (tres puntos y
+    # tres incognitas: no es un ajuste, no tiene residuo que la respalde)
+    q = (sh[0] - sh[1]) / (sh[1] - sh[2])
+    order = float(np.log2(q))
+    out = dict(e_tot=e, interval=interval, c0=c0, rows=rows,
+               ratio_128_256=sh[0] / sh[1], ratio_256_512=sh[1] / sh[2],
+               richardson_order=order, richardson_limit=sh[2] - (sh[1] - sh[2]) / (q - 1.0))
+    _dump("giro_refino.json", out)
+    print("     nx   pasos  celdas   CFL     t_max     desplaz.   en pasos   rho_c max - 1")
+    for r in rows:
+        print(f"   {r['nx']:4d}  {r['nsteps']:5d}  {r['cells_in_window']:4d}   {r['cfl_max']:.4f}  "
+              f"{r['t_max']:.6f}  {r['shift']:+.3e}  {r['shift_in_steps']:+.3f}   {r['rho_c_max']:.4e}")
+    print(f"   cocientes del desplazamiento: 128/256 = {out['ratio_128_256']:.3f}, "
+          f"256/512 = {out['ratio_256_512']:.3f}")
+    print(f"   Richardson con las tres mallas: orden {out['richardson_order']:.2f}, "
+          f"limite {out['richardson_limit']:+.2e} (extrapolacion, sin residuo)")
+
+
 # Caso fuerte: N = 2480 pasos (el mayor multiplo de 40 por debajo de 2500).
 GIRO_N_STRONG = 2480
 GIRO_WINDOWS = {"corta": dict(t_pulse=0.3, n_intervals=24),    # la del caso debil
@@ -2081,6 +2129,7 @@ PARTS = {
     "giro_simplex": ("giro", compute_giro_simplex, _no_plot, "giro_simplex.json (necesita giro_fuerte.json)"),
     "giro_rampa": ("giro", compute_giro_rampa, plot_giro_rampa,
                    "giro_fuerte_rampa.json, giro_fuerte_rampa.png (necesita giro_fuerte.json)"),
+    "giro_refino": ("giro", compute_giro_refino, _no_plot, "giro_refino.json"),
 }
 
 

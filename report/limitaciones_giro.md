@@ -66,7 +66,7 @@ Los dos puntos de Adam medidos tampoco son óptimos del símplex (ver el punto 2
 de Adam desde el mejor cuadrado ningún intervalo apagado supera a los activos; en el de
 uniforme, cuatro (del 12 al 15, hasta un 23 %).
 
-## 5. Desplazamiento del máximo de G_k en el caso débil: explicado a medias
+## 5. Desplazamiento del máximo de G_k en el caso débil: error del esquema, sin orden medido
 
 La estimación a mano del instante óptimo (t* = 0,1127) queda en la frontera entre los
 intervalos 9 y 10 y predecía un empate; lo medido es G_10/G_9 = 1,035, con el máximo de
@@ -78,8 +78,23 @@ una recta a·E_tot + b con a = 0,677 y b = +9,4e-4.
 
 - La parte que depende de la amplitud (8,1e-4, el 46 %) tiene el signo de la velocidad de
   amplitud finita, c0 + (γ+1)/2·u, pero la mitad del tamaño estimado (0,51).
-- La parte independiente de la amplitud, +9,4e-4 (+1,2 pasos del solver), no tiene causa
-  medida.
+- La parte independiente de la amplitud (+1,2 pasos en la malla de 256) cambia al refinar
+  con el mismo CFL (`giro_refino.json`, E_tot/100):
+
+  | nx | Pasos | Desplazamiento | En pasos del solver |
+  |---|---|---|---|
+  | 128 | 400 | +2,92e-3 | +1,87 |
+  | 256 | 800 | +9,27e-4 | +1,19 |
+  | 512 | 1600 | +1,70e-4 | +0,43 |
+
+  Baja 3,1 veces de 128 a 256 y 5,5 veces de 256 a 512: es error del esquema en la malla
+  de 256, no un efecto físico ni de la estimación. No es proporcional al paso de tiempo
+  (no es constante en pasos) ni a dx² (los cocientes serían 4 y 4).
+- Sin medir: el orden y el límite al refinar. Con tres mallas y cocientes distintos no se
+  puede decir si tiende a cero; qué parte del esquema lo produce, tampoco. La ventana de
+  medida tiene 6, 10 y 20 celdas: en nx = 128 es un 20 % más ancha.
+- Consecuencia: en la malla de 256 el intervalo óptimo del caso débil (el 10 frente al 9)
+  lo decide un error numérico de 1,2 pasos, con intervalos de 16 pasos.
 
 ## 6. Criterio de admisibilidad del CFL distinto del encargo
 
@@ -148,8 +163,8 @@ la regla de trabajo. No hay predicción previa de G2.2 y no se ha reconstruido d
 
 ## 11. Otras
 
-- **Malla y esquema únicos.** Todo está en 256 × 4 con van Albada y split. No hay estudio
-  de convergencia en malla del caso fuerte, que tiene choques.
+- **Malla y esquema únicos.** Todo está en 256 × 4 con van Albada y split, salvo la medida
+  del punto 5. No hay estudio de convergencia en malla del caso fuerte, que tiene choques.
 - **`jax.vmap` no acelera en esta malla.** Un lote de 48 simulaciones tarda unos 19 s
   frente a 10,5 s sueltas; los barridos se lanzan como simulaciones sueltas en 8 hilos
   (8 simulaciones en 1,6 s frente a 8,6 s en serie, resultados idénticos).
