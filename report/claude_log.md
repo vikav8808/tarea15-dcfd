@@ -964,3 +964,45 @@ Predicciones de G2.3:
 - Error de Claude en la figura: la primera version rotulaba el mejor resultado como
   "L-BFGS" y el panel de la historia como "cuatro partidas"; es Adam y son tres
   ejecuciones. Detectado al mirar la figura; corregido antes del commit.
+
+## Giro, sesion autonoma (2026-12-05, desde las 16:20)
+
+### Punto 1. Condiciones de optimo en el simplex (prediccion, antes de medir)
+En el simplex (sum s_k = 1, s_k >= 0), un maximo local de rho_c exige la misma derivada
+d rho_c / d P_k en todos los intervalos activos y una derivada menor o igual en los
+apagados. Se calcula d rho_c / d P_k (respecto a la potencia de cada intervalo, no a
+theta) en los tres puntos finales de G2.3. lambda = media de las derivadas de los
+activos (s_k > 1e-3) ponderada por s_k.
+- Hipotesis (de la revision): L-BFGS se paro por saturacion del softmax, no en un optimo.
+- Prediccion: en el punto de L-BFGS SI hay algun intervalo con s_k < 1e-3 con derivada
+  mayor que lambda (probablemente entre los intervalos 19 y 23, junto a los activos), y la
+  diferencia entre la mayor y la menor derivada de sus tres intervalos activos es
+  practicamente nula (< 1e-6 de lambda), porque alli el gradiente en theta es 4e-10.
+  Conclusion esperada: artefacto de la parametrizacion.
+- En los dos puntos de Adam (no convergidos): diferencia entre activos del orden del 10 %
+  de lambda y tambien algun apagado por encima de lambda.
+
+Medido (punto 1, `python run_all.py giro_simplex`, 36 s, `results/giro_simplex.json`):
+
+| Punto final | Intervalos activos (s_k > 1e-3) | lambda | Mayor exceso de un apagado sobre lambda | Apagados por encima de lambda | Mayor - menor derivada entre activos |
+|---|---|---|---|---|---|
+| L-BFGS (mejor cuadrado) | 20, 23, 24 | 0.02376 | +0.00856 (+36 %) en el intervalo 10 (s = 1.1e-12) | 12: del 8 al 19 | 9.9e-12 (4.2e-10 de lambda) |
+| Adam (mejor cuadrado) | del 10 al 24 | 0.01916 | -0.00298 (-16 %) en el intervalo 9 (s = 3.3e-4) | ninguno | 1.4e-3 (7.2 % de lambda); mayor en el 22, menor en el 10 |
+| Adam (uniforme) | 10, 11 y del 16 al 24 | 0.01642 | +0.00382 (+23 %) en el intervalo 13 (s = 3.7e-4) | 4: del 12 al 15 | 6.2e-3 (38 % de lambda); mayor en el 20, menor en el 10 |
+
+(Derivadas d rho_c / d P_k, densidad por unidad de potencia de un intervalo.)
+
+- Conclusion: el punto de L-BFGS NO es un optimo del simplex, es un artefacto de la
+  parametrizacion. Entre sus tres intervalos activos las derivadas son iguales (4e-10 de
+  lambda), pero doce intervalos apagados (del 8 al 19) tienen una derivada mayor que
+  lambda, hasta un 36 %: pasarles energia subiria rho_c. El softmax no puede: con
+  s_k ~ 1e-12 el gradiente respecto a theta_k es s_k veces esa diferencia. Hipotesis de
+  la revision: confirmada.
+- Los dos puntos de Adam tampoco son optimos (no han convergido): entre sus activos las
+  derivadas difieren un 7 % y un 38 % de lambda. En el de Adam desde el mejor cuadrado
+  ningun apagado supera a lambda; en el de uniforme, cuatro (del 12 al 15).
+- Prediccion: cumplida en lo esencial (hay apagados por encima de lambda; dispersion
+  entre activos < 1e-6 en L-BFGS; Adam sin converger). Fallos de detalle: los intervalos
+  no son "entre el 19 y el 23" sino del 8 al 19, con el maximo en el 10; en Adam desde el
+  mejor cuadrado no hay ningun apagado por encima de lambda (se predijo que si); y la
+  dispersion de Adam desde uniforme es del 38 %, no "del orden del 10 %".

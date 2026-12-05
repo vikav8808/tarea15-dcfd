@@ -102,14 +102,30 @@ def energy_fractions(theta):
     return jax.nn.softmax(theta)
 
 
+def power_steps_from_interval_power(problem, p_k):
+    """P en cada paso del solver, forma (nsteps,), a partir de la potencia P_k
+    de cada intervalo (K numeros): repetida en sus pasos, y 0 despues de T_p."""
+    return jnp.concatenate([jnp.repeat(p_k, problem["steps_per_interval"]),
+                            jnp.zeros(problem["nsteps"] - problem["pulse_steps"])])
+
+
 def power_per_step(problem, theta, e_tot=None):
     """P en cada paso del solver, forma (nsteps,): P_k = E_tot softmax(theta)_k / Dt_k
     repetido en los pasos de su intervalo, y 0 despues de T_p."""
     e_tot = problem["e_tot"] if e_tot is None else e_tot
-    m = problem["steps_per_interval"]
-    p_k = e_tot * energy_fractions(theta) / (m * problem["dt"])
-    return jnp.concatenate([jnp.repeat(p_k, m),
-                            jnp.zeros(problem["nsteps"] - problem["pulse_steps"])])
+    p_k = e_tot * energy_fractions(theta) / (problem["steps_per_interval"] * problem["dt"])
+    return power_steps_from_interval_power(problem, p_k)
+
+
+def central_density_of_power(problem, p_k, checkpoint=True, n_inner=None):
+    """rho_c(T) en funcion de la potencia P_k de cada intervalo, sin softmax ni
+    restriccion de energia: sirve para las condiciones de optimo en el simplex
+    (d rho_c / d P_k)."""
+    pr = problem
+    U = simulate_driven(pr["U0"], power_steps_from_interval_power(pr, p_k), pr["g"], pr["dt"],
+                        pr["dx"], pr["dy"], pr["gamma"], pr["limiter"], pr["scheme"],
+                        checkpoint=checkpoint, n_inner=n_inner)
+    return window_density(U, pr["mask"])
 
 
 def energy_per_length(U, dx):

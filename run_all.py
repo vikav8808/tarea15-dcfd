@@ -1829,6 +1829,63 @@ def plot_giro_fuerte():
     _save(fig, "giro_fuerte.png")
 
 
+GIRO_ACTIVE = 1e-3   # un intervalo es "activo" si su fraccion de energia pasa de 1e-3
+
+
+def _giro_simplex_conditions(pr, grad_fn, fractions):
+    """Condiciones de optimo en el simplex para un reparto de energia dado:
+    derivadas d rho_c / d P_k, multiplicador lambda (media de las derivadas de
+    los intervalos activos ponderada por su fraccion), mayor exceso de un
+    intervalo apagado sobre lambda y dispersion entre los activos."""
+    import jax.numpy as jnp
+
+    s = np.asarray(fractions)
+    dt_k = pr["steps_per_interval"] * pr["dt"]
+    d = np.asarray(grad_fn(jnp.asarray(pr["e_tot"] * s / dt_k)))     # d rho_c / d P_k
+    active = s > GIRO_ACTIVE
+    lam = float(np.sum(s[active] * d[active]) / np.sum(s[active]))
+    excess = np.where(active, -np.inf, d - lam)
+    k = int(np.argmax(excess))
+    spread = float(d[active].max() - d[active].min())
+    # ganancia de primer orden al pasar una fraccion de energia eps de los activos al intervalo k:
+    # d rho_c = eps (E_tot / Dt_k) (d_k - lambda)
+    return dict(d_rho_c_d_power=d.tolist(), fractions=s.tolist(), active=(np.nonzero(active)[0] + 1).tolist(),
+                multiplier=lam, max_inactive_excess=float(excess[k]), max_inactive_interval=k + 1,
+                max_inactive_fraction=float(s[k]), max_inactive_excess_over_multiplier=float(excess[k] / lam),
+                n_inactive_above_multiplier=int((excess > 0).sum()),
+                inactive_above_multiplier=(np.nonzero(excess > 0)[0] + 1).tolist(),
+                active_spread=spread, active_spread_over_multiplier=spread / lam,
+                active_max_interval=int(np.nonzero(active)[0][np.argmax(d[active])]) + 1,
+                active_min_interval=int(np.nonzero(active)[0][np.argmin(d[active])]) + 1,
+                first_order_gain_per_percent=float(0.01 * pr["e_tot"] / dt_k * excess[k]),
+                is_simplex_optimum=bool(excess[k] <= 1e-6 * abs(lam) and spread <= 1e-6 * abs(lam)))
+
+
+def compute_giro_simplex():
+    """Punto 1: son optimos del simplex los puntos finales de G2.3?"""
+    import jax
+
+    from dcfd import drive
+
+    pr, _ = _giro_strong_problem()
+    grad_fn = jax.jit(jax.grad(lambda p_k: drive.central_density_of_power(pr, p_k)))
+    runs = _load("giro_fuerte.json")["runs"]
+    out = dict(e_tot=pr["e_tot"], n_intervals=pr["n_intervals"], active_threshold=GIRO_ACTIVE, points={})
+    for name, r in runs.items():
+        if "fractions" not in r:
+            continue
+        c = _giro_simplex_conditions(pr, grad_fn, r["fractions"])
+        c["rho_c"] = r["rho_c_final"]
+        out["points"][name] = c
+        print(f"   {name}: activos {c['active']}; lambda = {c['multiplier']:.5f}; mayor exceso de un apagado "
+              f"{c['max_inactive_excess']:+.5f} ({c['max_inactive_excess_over_multiplier']:+.1%} de lambda) en el "
+              f"intervalo {c['max_inactive_interval']} (s = {c['max_inactive_fraction']:.1e}); apagados por encima "
+              f"de lambda: {c['inactive_above_multiplier']}; dispersion entre activos {c['active_spread']:.2e} "
+              f"({c['active_spread_over_multiplier']:.1e} de lambda; mayor en el {c['active_max_interval']}, menor "
+              f"en el {c['active_min_interval']}); optimo del simplex: {c['is_simplex_optimum']}")
+    _dump("giro_simplex.json", out)
+
+
 def _no_plot():
     pass
 
@@ -1876,6 +1933,7 @@ PARTS = {
                          "giro_grad.json (necesita giro_barrido.json)"),
     "giro_fuerte": ("giro", compute_giro_fuerte, plot_giro_fuerte,
                     "giro_fuerte.json, giro_fuerte.png (necesita giro_barrido.json)"),
+    "giro_simplex": ("giro", compute_giro_simplex, _no_plot, "giro_simplex.json (necesita giro_fuerte.json)"),
 }
 
 
