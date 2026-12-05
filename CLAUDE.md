@@ -154,4 +154,13 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   de HLLC, tests de valor exacto y mutacion, tramo del checkpointing, L-BFGS, textos
 - [x] Ejecucion completa (2026-12-05): `pytest`, `run_all.py` entero, notebook con QUICK
   True y False, clon limpio, notebook de entrega autocontenido (`tools/build_notebook.py`)
+- [x] Cierre de la base (2026-12-05): etiqueta `base-v1.1` (commit `009484a` de `master`), carpeta `entrega/`
+- [ ] Pendiente de la base (al tocar el notebook; despues regenerar el de entrega y `entrega/`):
+  1. Figuras del notebook: quitar la linea del requisito de las derivadas direccionales;
+     etiquetas en las barras de color del problema B.
+  2. Conclusion 1: el intervalo con split es 5,9e-8 a 4,4e-7; 5e-9 es unsplit.
+  3. Problema A: sustituir "precision de maquina" por los errores medidos (8e-11 nominal,
+     hasta 7,7e-9 en las 8 partidas).
+  4. `run_all.py sod`: guardar errores L1 y rebase en `results/sod.json`.
+  5. README y CLAUDE.md: tests ~10 min (613 s).
 - [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min
