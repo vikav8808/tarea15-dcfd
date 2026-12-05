@@ -29,10 +29,15 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   (`solve_b_lbfgs`), espectro del hessiano (`H = 2 J^T J / N`), modelo cuadratico,
   CFL a lo largo de la optimizacion y coste del gradiente
 - `tools/mutate_hllc.py`  pruebas de mutacion del flujo HLLC sobre una copia temporal
-- `tests/`  pytest · `run_all.py` regenera todas las figuras en `results/`
+- `tools/build_notebook.py`  genera y ejecuta (en una carpeta vacia fuera del repositorio)
+  `notebooks/tarea15_entrega.ipynb`; ese fichero no se edita a mano
+- `tests/`  pytest (111 tests, ~11 min) · `run_all.py` regenera todas las figuras en
+  `results/` (~57 min; grupos `validacion`, `gradiente`, `coste`, `optimizacion`; `--lista`)
 - `report/`  informe LaTeX y `claude_log.md`
-- `notebooks/tarea15.ipynb`  notebook de entrega: importa `src/dcfd` (no copia codigo);
+- `notebooks/tarea15.ipynb`  notebook de trabajo: importa `src/dcfd` (no copia codigo);
   `QUICK = True` (< 5 min) lee de `results/*.json` los numeros de la configuracion completa
+- `notebooks/tarea15_entrega.ipynb`  notebook de entrega, autocontenido (codigo de `dcfd` y
+  resultados incrustados), generado y ejecutado por `tools/build_notebook.py`
 
 ## Convenios
 - Estado `U` con forma `(4, nx, ny)`: `[rho, rho*u, rho*v, E]`; primitivas `[rho, u, v, p]`.
@@ -91,9 +96,21 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   157 = `STEP_STORAGE_IN_STATES`: los intermedios de un paso ocupan lo que 157 estados
   (split + van Albada; con unsplit serian 104 y el valor por defecto no se adapta).
   Memoria anadida ~ 0.125 MB * n_outer + 19.6 MB * n_inner; a 2048 pasos baja de
-  893 MB (tramo sqrt(n) = 45) a 167 MB (tramo 4). Sin penalizacion de tiempo medida.
+  895 MB (tramo sqrt(n) = 45) a 149 MB (tramo 4) (`cost_segment.json` del 2026-12-05;
+  893 y 167 MB el 2026-12-03). Sin penalizacion de tiempo medida.
+- Con el tramo por defecto (`cost.json` del 2026-12-05): memoria anadida 35-153 MB entre
+  32 y 2048 pasos, exponente ajustado 0.37 (NO 0.47 ni "crece como la raiz": hasta 256
+  pasos el tramo es de 1 paso). Gradiente 11.0-11.3 simulaciones; con checkpointing
+  6.4-6.5 hasta 256 pasos y 9.3-9.6 de 512 a 2048. Por que es mas rapido: no medido.
+- El gradiente con checkpointing coincide con el normal a redondeo (1e-15), no bit a bit.
+- En `run_all.py`, los tramos antiguos de `COST_SEGMENTS` van escritos (16, 32, 45): con
+  `None` se mediria el tramo por defecto actual.
 - Tiempos: medir con el portatil enchufado y sin otros procesos; con bateria salen hasta
   un 60 % mas lentos. `cost.json` guarda `on_ac_power` en cada medida.
+- Calculos largos: `systemd-inhibit --what=sleep:idle nohup ... > fichero.log 2>&1 &`
+  (una ejecucion lanzada desde la sesion se perdio al cortarse esta).
+- Fuera de Linux no hay `VmHWM`: `cost.memory_available()`; `run_all.py` y el notebook
+  avisan y usan los ficheros guardados.
 - `python run_all.py <parte>` recalcula una parte; `--solo-figuras` redibuja desde `results/`.
   Partes: `sod`, `convergence`, `pulse`, `gradcheck`, `gradcheck_limiters`, `gradcheck_eps`,
   `gradcheck_long`, `cost`, `cost_segment`, `opt_params`, `opt_field`, `opt_hessian`
@@ -117,7 +134,9 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
     pip install -r requirements.txt
     pytest -q    # con ROS 2 en la terminal: env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q
     python run_all.py
+    python run_all.py --lista            # grupos y partes; --solo-figuras redibuja
     cd notebooks && jupyter nbconvert --to notebook --execute --inplace tarea15.ipynb
+    python tools/build_notebook.py       # regenera y ejecuta notebooks/tarea15_entrega.ipynb
 
 ## Reglas de trabajo (de la hoja de tareas)
 1. Plan antes de codigo. 2. Tests antes de fiarse. 3. Un cambio por sesion y commit.
@@ -133,6 +152,6 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - [x] Paso 5: figuras finales en `run_all.py`, notebook (`notebooks/tarea15.ipynb`)
 - [x] Revision de la base (rama `giro-fusion`): hessiano 2 J^T J / N, criterio de h, ramas
   de HLLC, tests de valor exacto y mutacion, tramo del checkpointing, L-BFGS, textos
-- [ ] Ejecucion completa: `pytest`, `run_all.py` entero, notebook con QUICK True y False,
-  clon limpio, notebook de entrega autocontenido (`tools/build_notebook.py`)
+- [x] Ejecucion completa (2026-12-05): `pytest`, `run_all.py` entero, notebook con QUICK
+  True y False, clon limpio, notebook de entrega autocontenido (`tools/build_notebook.py`)
 - [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min

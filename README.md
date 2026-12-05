@@ -2,15 +2,20 @@
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
-    pytest -q            # 107 tests, unos 11 minutos
+    pytest -q            # 111 tests, unos 11 minutos
     python run_all.py    # regenera resultados y figuras en results/ (unos 57 minutos)
 
 Con ROS 2 cargado en la terminal, `pytest` necesita:
 
     env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q
 
-Notebook: `notebooks/tarea15.ipynb` (Restart & Run All; unos 4 minutos
-con `QUICK = True`). Lee de `results/` los numeros de la configuracion completa.
+Notebooks (Restart & Run All; unos 4 minutos con `QUICK = True`, unos 20 con `False`):
+
+- `notebooks/tarea15.ipynb`: importa `src/dcfd` y lee de `results/` los numeros de la
+  configuracion completa.
+- `notebooks/tarea15_entrega.ipynb`: el mismo notebook, autocontenido (codigo de `dcfd`
+  y resultados incrustados; no necesita el repositorio). No se edita a mano: lo genera
+  y lo ejecuta, en una carpeta vacia fuera del repositorio, `python tools/build_notebook.py`.
 
 Probado con Python 3.14.4 en Linux; `requirements.txt` fija las versiones exactas
 usadas (salida de `pip freeze` del entorno de trabajo).

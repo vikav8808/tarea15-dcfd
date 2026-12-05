@@ -2,7 +2,7 @@
 
 Revisión: repaso posterior del trabajo, también con ayuda de Claude; sus observaciones se contrastaron con medidas.
 
-Tests a 2026-12-03: 104 (`pytest --collect-only`). Las cifras de tests de las secciones fechadas (54, 70) son las de ese dia.
+Tests a 2026-12-03: 104 (`pytest --collect-only`); a 2026-12-05: 111. Las cifras de tests de las secciones fechadas (54, 70) son las de ese dia.
 
 | Fecha | Prompt (resumen) | Que produjo Claude | Error encontrado | Como se detecto | Arreglo |
 |---|---|---|---|---|---|
@@ -44,6 +44,13 @@ Tests a 2026-12-03: 104 (`pytest --collect-only`). Las cifras de tests de las se
 | 2026-12-03 | Problema B: por que el modelo cuadratico del hessiano predice 12 veces mas perdida que la real | Claude lo atribuyo a que "el error no es pequeno frente a la escala sqrt(eps) = 1e-4 del limitador", sin medirlo; la revision propuso otra causa (las pendientes por celda del campo, ~0.04) | Las dos explicaciones son falsas. Medido: L(q* + s e) / (0.5 s^2 e^T H e) vale 0.993, 0.937, 0.859, 0.664, 0.349 y 0.081 para s = 1e-3, 1e-2, 3e-2, 0.1, 0.3 y 1: se separa mas de un 10 % entre amplitudes maximas de 1.5e-4 y 4.6e-4, mucho antes que la pendiente por celda (mediana 0.014). Y la curva NO depende de eps: con eps = 1e-6 y 1e-10 sale igual hasta el tercer decimal (0.948 y 0.938 en s = 1e-2; 0.081 en s = 1) | `results/opt_hessian.json`, bloque `quadratic_scan` | Explicacion de sqrt(eps) retirada. Lo que si se ha medido es un efecto de seleccion: con los mismos coeficientes en los autovectores del hessiano y signos al azar (3 sorteos) el cociente en s = 1 es 1.81-1.86, no 0.08, y no pasa del 10 % hasta s = 0.3. La direccion en la que acaba Adam es justo una en la que la no linealidad baja la perdida. Que produce la no linealidad a amplitudes de 1e-4 NO esta medido |
 | 2026-12-03 | Medir el coste real de L-BFGS frente a Adam | Claude anadio a `run_all.py` un `assert` que exigia que las 1000 primeras iteraciones de la ejecucion de 3000 fueran identicas bit a bit a las de la ejecucion de 1000 | Supuesto falso y sin comprobar: son dos programas compilados distintos y difieren en 1.5e-10 relativo. El `assert` salto al final de un calculo de 11 minutos, que hubo que repetir | `AssertionError` al terminar la parte `opt_lbfgs` | Se guarda la diferencia en lugar de exigir igualdad (`short_vs_long_run_max_rel_diff`) |
 | 2026-12-03 | Limitacion "la perdida sin ponderar la domina la energia" (propuesta en la revision) | Se iba a escribir tal cual en el notebook | Falsa: la domina la densidad. Fraccion de la perdida por variable (rho, rho u, rho v, E): 83.8 %, 9.1 %, 4.2 %, 2.9 % en la partida de B y 65.8 %, 12.5 %, 7.4 %, 14.3 % al final de Adam | `results/opt_hessian.json`, bloque `loss_fraction_by_variable` | La limitacion se escribe con el reparto medido |
+| 2026-12-04 | Fase 6.0: borrar `tests/test_grad_smoke.py` (deriva con van Leer en reposo) | Claude recomendo conservarlo y corregir solo el docstring, y llego a editarlo | Recomendacion contraria a lo decidido: el test se borra. Lo unico que comprobaba (gradiente finito con van Leer en reposo) no es una verificacion del gradiente | Revision de la respuesta antes del commit | Edicion deshecha y fichero borrado (commit `94c1177`). Queda sin vigilar que `jax.grad` no de NaN con van Leer en reposo |
+| 2026-12-04 | Fase 6.2: lanzar `python run_all.py` entero (57 min) | Claude lo lanzo como tarea en segundo plano de la sesion | El calculo murio a los 13 minutos, en la parte `cost`, al cortarse la sesion (suspension del equipo o reinicio del editor: no se comprobo cual); hubo que repetirlo entero. No quedo ningun resultado a medias (`cost.json` solo se escribe al final de la parte) | El log se cortaba en la medida 10 de 18 y el proceso ya no existia | Calculos largos con `systemd-inhibit` y `nohup`, salida a un fichero con marca de tiempo por linea, y `run_all.py` escribe el tiempo de cada parte |
+| 2026-12-05 | Fase 6.2: `run_all.py cost_segment` tras cambiar el tramo por defecto del checkpointing | `COST_SEGMENTS` pedia el tramo antiguo con `None` ("el tramo por defecto"), y el commit que cambio el valor por defecto (`9908786`) no toco esa lista | Al regenerar, `cost_segment.json` perdio las tres medidas del tramo antiguo (16, 32 y 45 pasos; los 893 MB que citan `CLAUDE.md` y este log) y midio dos veces el tramo nuevo | Leyendo el codigo de la parte mientras se ejecutaba, y confirmado con el fichero regenerado | Tramos antiguos escritos de forma explicita y parte repetida: 895 MB frente a 149 MB con 2048 pasos |
+| 2026-12-05 | Fase 6.4: avisar cuando acabaran las dos ejecuciones del notebook | Claude escribio "los dos notebooks han terminado" | Falso: esperaba a un proceso auxiliar que ya habia salido, no al trabajo real, que llevaba un minuto en marcha. La comprobacion siguiente (ficheros de salida inexistentes) parecia un fallo del notebook y no lo era | Los ficheros de salida no existian y el proceso seguia vivo | Aviso corregido en el momento; la espera se hace sobre el identificador del proceso que ejecuta el trabajo |
+| 2026-12-05 | Fase 6.4: reejecutar el notebook y comparar sus salidas con las guardadas | En la fase 5 se cambiaron el codigo y los textos del notebook, pero se guardo sin reejecutar | Las salidas guardadas eran anteriores a los cambios: todavia imprimian "mejor error relativo" y "REQUISITO (< 1e-6): CUMPLIDO" a secas, justo lo que los textos nuevos decian que ya no se hacia, y la tabla del checkpointing era la del tramo antiguo | Comparando la salida de texto de cada celda con la guardada: cambian 10 de 23 | Notebook guardado ejecutado (202 s, sin errores) despues de actualizar los textos |
+| 2026-12-05 | Notebook, problema A: "`vmap` no acelera apenas (465 s las 8 juntas frente a 74 s una sola)" | Cifras del 2026-12-02 que no estaban guardadas en ningun fichero de `results/` | Ya no valen: en la ejecucion completa la parte `opt_params` entera (dos optimizaciones individuales y el lote de 8) tardo 455 s, menos que el lote solo segun el texto | Al cuadrar el tiempo por parte de `run_all.py` con las cifras del notebook | `opt_params.json` y `opt_multistart.json` guardan el tiempo; medido: 269 s el lote y 72 s una sola (2.1 veces menos que 8 seguidas). Texto del notebook corregido |
+| 2026-12-05 | Fase 6.5: numeros del notebook frente a la ejecucion completa | La celda de coste y la conclusion 3 daban la memoria con checkpointing como "crece como la raiz (exponente 0.47), de 131 a 894 MB" | Eran medidas del tramo antiguo. Con el tramo sqrt(nsteps / 157): 35-153 MB y exponente ajustado 0.37; hasta 256 pasos el tramo es de 1 paso y la memoria casi no crece, asi que en el intervalo medido no se ve el crecimiento como la raiz | `results/cost.json` regenerado | Textos del notebook con los numeros nuevos; la recta de referencia "raiz de n" de `cost.png` no se ha tocado |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -157,6 +164,8 @@ celdas vecinas al pasar de 32 a 64 celdas: 2 si el campo esta resuelto, hacia
 
 - El gradiente con checkpointing es identico bit a bit al normal en los tres
   casos (diferencia maxima 0), y por tanto los errores son los mismos.
+  [2026-12-05: con el tramo sqrt(nsteps / 157) ya no es identico bit a bit:
+  diferencia maxima 1.1e-15 a 3.6e-15; ver "Ejecucion completa".]
 - Direccion del gradiente: < 1e-6 en todo el intervalo en los tres casos (peor
   valor 2.2e-8). Direccion aleatoria: < 1e-5 en todo el intervalo (peor valor
   2.2e-6); no cumple 1e-6 en dos de los quince puntos.
@@ -273,12 +282,13 @@ tiempo (mediana de 3). "Modelo" = 0.125 MB x tramos + 19.6 MB x pasos por tramo.
   operaciones del paso directo suman 534 estados: el modo inverso guarda el 29 %.
 - `results/cost.json` y las cifras de checkpointing de mas arriba son del
   tramo anterior; se regeneran en la ejecucion completa.
+  [2026-12-05: regenerados; tablas nuevas en "Ejecucion completa".]
 
 ### Paso 4, problema A (`results/opt_params.json`, `results/opt_multistart.json`)
 Malla 32 x 32, T = 0.2 (62 pasos, CFL final 0.28), split, Adam lr = 0.02, 400 iteraciones.
 - Gradiente (4 componentes) frente a diferencias finitas centradas en la
   partida: 6.9e-10 (van Albada), 7.9e-10 (van Leer). Requisito < 1e-6.
-- Partida del enunciado, van Albada: perdida 1 -> 2.8e-19; los 4 parametros a
+- Partida nominal (valores elegidos para este trabajo, no del enunciado), van Albada: perdida 1 -> 2.8e-19; los 4 parametros a
   menos del 1 % desde la iteracion 81; error escalado final 8.1e-11.
 - Lo mismo con van Leer: perdida 1 -> 9.4e-19; 1 % desde la iteracion 80;
   error final 6.1e-10. No se aprecia diferencia de convergencia.
@@ -410,3 +420,126 @@ converge igual que van Albada. No cumplida: la del gradiente con van Leer
   identicos a los anteriores) y cost. `opt_params` y `opt_field*` solo se han
   redibujado desde sus JSON. `python run_all.py` entero sigue sin ejecutarse de
   una vez desde que se anadio el paso 4.
+
+## Ejecucion completa (fase 6, 2026-12-04 y 2026-12-05, jax 0.12.1, Python 3.14.4, CPU)
+Todo con el equipo enchufado; los calculos largos, con `systemd-inhibit` y `nohup`.
+
+### Tests
+- 2026-12-04, tras la fase 6.0: `107 passed in 667.64s (0:11:07)`. Son los 104
+  anteriores, menos `test_grad_smoke.py` (borrado), mas 4 de la medida de coste
+  fuera de Linux.
+- Con los 4 tests de `tools/build_notebook.py` (2026-12-05) son 111; el
+  resultado de la pasada completa esta en la seccion del clon limpio.
+
+### `python run_all.py` entero (2026-12-05, codigo `03348bb`)
+3424 s (57 min 4 s), estado de salida 0. Unico aviso: JAX no encuentra una
+jaxlib con CUDA y usa la CPU. Tiempo por parte, en segundos:
+
+| sod | convergence | pulse | gradcheck | gradcheck_limiters | gradcheck_eps | gradcheck_long | cost | cost_segment | opt_params | opt_field | opt_hessian | opt_lbfgs | toro123 | cfl_history |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2 | 46 | 3 | 215 | 187 | 93 | 86 | 267 | 676 | 455 | 451 | 88 | 646 | 13 | 194 |
+
+- Identicos byte a byte a los guardados: `sod.png`, `convergence*`, `pulse.png`,
+  `gradcheck.*`, `gradcheck_limiters.json`, `gradcheck_eps.json`,
+  `opt_field.*`, `opt_hessian.json`, `toro123.json`, `cfl_history.json`.
+- Cambian: `cost.json` y `cost.png` (tramo nuevo del checkpointing, tabla
+  siguiente); `cost_segment.json`; `gradcheck_long.json`; `opt_multistart.json`
+  (redondeo: parametros finales iguales a 6.7e-16, historial a 5.8e-5 relativo
+  en valores de ~1e-9); `opt_params.json` (la tabla de gradiente tiene 13 h en
+  vez de 7; mismos valores); `opt_cost.json` y `opt_lbfgs.json` (solo tiempos).
+- `gradcheck_long.json`: el gradiente con checkpointing ya NO es identico bit a
+  bit al normal. Diferencia maxima relativa a la mayor componente: 1.1e-15,
+  1.9e-15 y 3.6e-15 (T = 0.25, 0.5 y 0.75); el 2026-12-03, con el tramo de
+  sqrt(nsteps) pasos, era 0. Los errores de las tablas cambian en la septima u
+  octava cifra. No se ha medido que el cambio de tramo sea la causa.
+
+### Coste del gradiente con el tramo sqrt(nsteps / 157) (`results/cost.json`, 2026-12-05)
+Sustituye a la tabla del 2026-12-02 (tramo sqrt(nsteps)). Mismas columnas.
+
+| Pasos | Sim. (s) | grad (s) | ckpt (s) | grad/sim | ckpt/sim | Pico sim | Pico grad | Pico ckpt | Anadida grad | Anadida ckpt | Pasos por tramo |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 32 | 0.0249 | 0.273 | 0.160 | 11.0 | 6.4 | 333 | 1130 | 488 | 641 | 35 | 1 |
+| 64 | 0.0497 | 0.548 | 0.320 | 11.0 | 6.5 | 328 | 1764 | 500 | 1270 | 38 | 1 |
+| 128 | 0.0986 | 1.109 | 0.644 | 11.2 | 6.5 | 331 | 3031 | 513 | 2530 | 41 | 1 |
+| 256 | 0.1993 | 2.252 | 1.292 | 11.3 | 6.5 | 336 | 5539 | 528 | 5033 | 50 | 1 |
+| 512 | 0.4056 | -- | 3.882 | -- | 9.6 | 327 | -- | 631 | -- | 81 | 2 |
+| 1024 | 0.8393 | -- | 7.816 | -- | 9.3 | 329 | -- | 739 | -- | 108 | 3 |
+| 2048 | 1.6470 | -- | 15.537 | -- | 9.4 | 335 | -- | 723 | -- | 153 | 4 |
+
+- Memoria antes de compilar: 273-275 MB. Gradiente normal: 19.7-20.0 MB por
+  paso (exponente 0.99), sin cambios.
+- Con checkpointing la memoria anadida va de 35 a 153 MB (antes 131-894):
+  exponente ajustado 0.37 entre 32 y 2048 pasos (antes 0.47). Hasta 256 pasos el
+  tramo es de 1 paso y la memoria casi no crece.
+- Pico total con checkpointing: 488-739 MB (antes 728-1635).
+- Tiempos: gradiente 11.0-11.3 simulaciones; con checkpointing 6.4-6.5 hasta
+  256 pasos y 9.3-9.6 de 512 a 2048. En 32-256 pasos la mediana con
+  checkpointing es un 41-43 % menor que la del gradiente normal y las tres
+  repeticiones de cada uno no se solapan. No se ha medido por que.
+- Todos los tiempos de esta ejecucion son un 5-16 % menores que los del
+  2026-12-02 (simulacion directa incluida: 0.0249 s frente a 0.0295 s con 32
+  pasos); no se ha medido por que.
+
+### Tramo del checkpointing, repetido (`results/cost_segment.json`, 2026-12-05)
+Los tramos antiguos (16, 32 y 45 pasos) se miden ahora de forma explicita (ver
+la entrada del registro). "Modelo" = 0.125 MB x tramos + 19.6 MB x pasos por tramo.
+
+| Pasos | Pasos por tramo | Tramos | Anadida (MB) | Modelo (MB) | Tiempo (s) |
+|---|---|---|---|---|---|
+| 256 | 1 (por defecto) | 256 | 60 | 52 | 1.32 |
+| 256 | 2 | 128 | 63 | 55 | 2.00 |
+| 256 | 4 | 64 | 94 | 86 | 2.08 |
+| 256 | 8 | 32 | 173 | 161 | 2.16 |
+| 256 | 16 (anterior) | 16 | 331 | 316 | 2.23 |
+| 1024 | 2 | 512 | 112 | 103 | 8.28 |
+| 1024 | 3 (por defecto) | 341 + 1 | 112 | 102 | 8.37 |
+| 1024 | 8 | 128 | 187 | 173 | 8.61 |
+| 1024 | 16 | 64 | 330 | 322 | 8.86 |
+| 1024 | 32 (anterior) | 32 | 639 | 631 | 9.06 |
+| 2048 | 2 | 1024 | 187 | 167 | 16.49 |
+| 2048 | 4 (por defecto) | 512 | 149 | 142 | 16.84 |
+| 2048 | 8 | 256 | 198 | 189 | 17.19 |
+| 2048 | 16 | 128 | 338 | 330 | 17.57 |
+| 2048 | 45 (anterior) | 45 + 1 | 895 | 888 | 17.54 |
+
+- La memoria anadida supera al modelo en 7-19 MB (mediana 9 MB).
+- Con el tramo por defecto la memoria anadida baja 5.5, 5.7 y 6.0 veces
+  (256, 1024 y 2048 pasos) frente al tramo anterior: con 2048 pasos, de 895 a
+  149 MB (893 y 167 MB en la medida del 2026-12-03).
+- El tiempo no empeora con el tramo por defecto en ninguno de los tres casos.
+- Esta parte arranco con carga media 1.5 (acababa de terminar el notebook): sus
+  tiempos son un 5-8 % mayores que los de la misma parte en la ejecucion completa.
+
+### Problema A: tiempos (`results/opt_params.json`, `opt_multistart.json`, 2026-12-05)
+- Una optimizacion (400 iteraciones, sin checkpointing): 72 s con van Albada y
+  84 s con van Leer. Las 8 partidas juntas (`vmap`, con checkpointing):
+  269 s. Tiempos de pared con la compilacion incluida.
+- 8 x 72 = 574 s: el lote tarda 2.1 veces menos que 8 ejecuciones seguidas
+  (3.7 veces el coste de una). El 2026-12-02 eran 465 s y 74 s (1.27 veces).
+  El lote usa checkpointing y la individual no: la comparacion no aisla `vmap`,
+  y no se ha medido cuanto de la mejora viene del tramo nuevo.
+- Resultados sin cambios: perdida 2.8e-19 (van Leer 9.4e-19), 1 % desde la
+  iteracion 81 (80), 8 de 8 partidas, peor error escalado final 7.7e-9.
+
+### Problema B: tiempos (`results/opt_lbfgs.json`, `results/opt_cost.json`, 2026-12-05)
+Errores, perdidas y numero de evaluaciones identicos a los del 2026-12-03.
+
+| Ejecucion | Tiempo total (s) | De ellos, compilar (s) | Antes (s) |
+|---|---|---|---|
+| Adam (coseno), 1000 | 103 | 11 | 108 |
+| Adam + suavidad 0.1, 1000 | 102 | 11 | 110 |
+| L-BFGS, 1000 | 110 | 16 | 122 |
+| L-BFGS, 3000 | 300 | 16 | 317 |
+
+- A igual numero de evaluaciones (1000 frente a 1027), L-BFGS tarda un 2 % mas
+  que Adam sin contar la compilacion (un 9 % el 2026-12-03).
+- Un gradiente, 32 x 32 (mediana de 5): problema A 110.4 ms, problema B
+  112.1 ms (39 pasos), A con T = 0.2 177.7 ms (62 pasos). B / A = 1.015.
+
+### Notebook (`notebooks/tarea15.ipynb`, 2026-12-05)
+- `QUICK = True`: `jupyter nbconvert --execute` sin errores en 193 s y, con los
+  textos actualizados, en 202 s (esta es la version guardada).
+- `QUICK = False`: sin errores en 1164 s (19 min 24 s). Mismos numeros que
+  `results/`; coste medido dentro del notebook: gradiente 10.6-11.0
+  simulaciones, con checkpointing 6.2-10.2, memoria anadida 36-167 MB,
+  exponente 0.40.
