@@ -1,13 +1,24 @@
 """Regenera todos los resultados y figuras del informe.
 
-    python run_all.py                  calcula todo y dibuja (~45 min)
+    python run_all.py                  calcula todo y dibuja (~57 min)
     python run_all.py cost convergence solo esas partes
+    python run_all.py gradiente        solo las partes de ese grupo
     python run_all.py --solo-figuras   redibuja a partir de los datos guardados
                                        en results/ sin recalcular nada
+    python run_all.py --lista          grupos, partes y ficheros que genera cada una
 
 Cada parte tiene dos funciones: compute_<parte>() hace las simulaciones y
 guarda los numeros en results/ (JSON o txt); plot_<parte>() solo lee esos
 ficheros y dibuja. Asi una figura se puede retocar sin repetir el calculo.
+(sod y pulse son tan rapidas que se calculan al dibujar.)
+
+Grupos y tiempos medidos (ejecucion completa del 2026-12-05, 3424 s):
+    validacion     sod 2 s, convergence 46 s, pulse 3 s, toro123 13 s
+    gradiente      gradcheck 215 s, gradcheck_limiters 187 s, gradcheck_eps 93 s,
+                   gradcheck_long 86 s
+    coste          cost 267 s, cost_segment 676 s (solo Linux; enchufado)
+    optimizacion   opt_params 455 s, opt_field 451 s, opt_hessian 88 s
+                   (necesita opt_field.json), opt_lbfgs 646 s, cfl_history 194 s
 """
 import json
 import sys
@@ -386,7 +397,7 @@ def _cost_measurable(part):
 
 def compute_cost():
     """Memoria y tiempo del gradiente con y sin checkpointing (malla 64^2).
-    Lanza un proceso nuevo por cada medida. Tarda ~10 min."""
+    Lanza un proceso nuevo por cada medida. Tarda ~4,5 min."""
     from dcfd.cost import run_matrix
 
     if not _cost_measurable("cost"):
@@ -402,7 +413,7 @@ COST_SEGMENTS = {256: (1, 2, 4, 8, None), 1024: (2, 3, 8, 16, None), 2048: (2, 4
 
 def compute_cost_segment():
     """Memoria y tiempo del gradiente con checkpointing en funcion del tamano
-    del tramo interior (malla 64^2). Un proceso por medida. Tarda ~15 min."""
+    del tramo interior (malla 64^2). Un proceso por medida. Tarda ~11 min."""
     from dcfd.cost import run_one
     from dcfd.solver import split_steps
 
@@ -456,7 +467,7 @@ def plot_cost():
 
 # ------------------------------------------------------------------ problema A
 def compute_opt_params():
-    """Problema A: recuperar los 4 parametros del pulso. Tarda ~12 min
+    """Problema A: recuperar los 4 parametros del pulso. Tarda ~7,5 min
     (la mayor parte, las 8 partidas en paralelo con vmap)."""
     from dcfd import optimize as opt
 
@@ -537,7 +548,7 @@ def compute_opt_field():
     """Problema B: recuperar la densidad inicial completa (1024 incognitas).
     Tambien mide el coste del gradiente en A y en B y, aparte, una unica
     ejecucion con penalizacion de suavidad. Adam con paso decreciente (coseno);
-    las dos ejecuciones se repiten con paso constante para comparar. Tarda ~9 min."""
+    las dos ejecuciones se repiten con paso constante para comparar. Tarda ~7,5 min."""
     from dcfd import optimize as opt
 
     lr, iters, weight = 0.01, 1000, 0.1
@@ -678,7 +689,7 @@ def compute_opt_lbfgs():
     32 x 32): separa lo que es del optimizador de lo que es del mal
     condicionamiento. Coste real de cada ejecucion: evaluaciones de perdida +
     gradiente y tiempo de pared (comparar por iteraciones no es justo: L-BFGS
-    hace una busqueda lineal). Tarda ~12 min."""
+    hace una busqueda lineal). Tarda ~11 min."""
     import time
     from dcfd import optimize as opt
 
@@ -862,36 +873,79 @@ def _no_plot():
     pass
 
 
+# Partes por grupos. Cada parte: (calculo, dibujo, que genera en results/).
+# Tiempos de la ejecucion completa del 2026-12-05 (portatil enchufado, CPU).
+GROUPS = {
+    "validacion": "validacion del solver (paso 1)",
+    "gradiente": "gradiente con jax.grad frente a diferencias finitas (paso 2)",
+    "coste": "memoria y tiempo del gradiente, checkpointing (paso 3); solo Linux",
+    "optimizacion": "optimizacion con el gradiente (paso 4)",
+}
 PARTS = {
-    "sod": (compute_sod, plot_sod),
-    "convergence": (compute_convergence, plot_convergence),
-    "pulse": (compute_pulse, plot_pulse),
-    "gradcheck": (compute_gradcheck, plot_gradcheck),
-    "gradcheck_limiters": (compute_gradcheck_limiters, plot_gradcheck_limiters),
-    "gradcheck_eps": (compute_gradcheck_eps, plot_gradcheck_eps),
-    "gradcheck_long": (compute_gradcheck_long, plot_gradcheck_long),
-    "cost": (compute_cost, plot_cost),
-    "cost_segment": (compute_cost_segment, _no_plot),
-    "opt_params": (compute_opt_params, plot_opt_params),
-    "opt_field": (compute_opt_field, plot_opt_field),
-    "opt_hessian": (compute_opt_hessian, plot_opt_hessian),
-    "opt_lbfgs": (compute_opt_lbfgs, _no_plot),
-    "toro123": (compute_toro123, _no_plot),
-    "cfl_history": (compute_cfl_history, _no_plot),
+    # --- validacion
+    "sod": ("validacion", compute_sod, plot_sod, "sod.png"),
+    "convergence": ("validacion", compute_convergence, plot_convergence,
+                    "convergence_<limitador>.txt, convergence.png"),
+    "pulse": ("validacion", compute_pulse, plot_pulse, "pulse.png"),
+    "toro123": ("validacion", compute_toro123, _no_plot, "toro123.json"),
+    # --- gradiente
+    "gradcheck": ("gradiente", compute_gradcheck, plot_gradcheck,
+                  "gradcheck.json, gradcheck.txt, gradcheck.png"),
+    "gradcheck_limiters": ("gradiente", compute_gradcheck_limiters, plot_gradcheck_limiters,
+                           "gradcheck_limiters.json"),
+    "gradcheck_eps": ("gradiente", compute_gradcheck_eps, plot_gradcheck_eps, "gradcheck_eps.json"),
+    "gradcheck_long": ("gradiente", compute_gradcheck_long, plot_gradcheck_long, "gradcheck_long.json"),
+    # --- coste
+    "cost": ("coste", compute_cost, plot_cost, "cost.json, cost.png"),
+    "cost_segment": ("coste", compute_cost_segment, _no_plot, "cost_segment.json"),
+    # --- optimizacion (opt_hessian necesita opt_field.json: va despues de opt_field)
+    "opt_params": ("optimizacion", compute_opt_params, plot_opt_params,
+                   "opt_params.json, opt_multistart.json, opt_params.png"),
+    "opt_field": ("optimizacion", compute_opt_field, plot_opt_field,
+                  "opt_field.json, opt_cost.json, opt_field.png, opt_field_reg.png"),
+    "opt_hessian": ("optimizacion", compute_opt_hessian, plot_opt_hessian, "opt_hessian.json"),
+    "opt_lbfgs": ("optimizacion", compute_opt_lbfgs, _no_plot, "opt_lbfgs.json"),
+    "cfl_history": ("optimizacion", compute_cfl_history, _no_plot, "cfl_history.json"),
 }
 
+
+def _expand(names):
+    """Cambia cada nombre de grupo por sus partes, en el orden de PARTS."""
+    out = []
+    for name in names:
+        out += [p for p, v in PARTS.items() if v[0] == name] if name in GROUPS else [name]
+    return out
+
+
+def _list_parts():
+    for group, text in GROUPS.items():
+        print(f"{group}: {text}")
+        for name, (g, _, _, files) in PARTS.items():
+            if g == group:
+                print(f"    {name:20s} {files}")
+
+
 if __name__ == "__main__":
+    import time
+
     args = sys.argv[1:]
+    if "--lista" in args:
+        _list_parts()
+        sys.exit(0)
     plots_only = "--solo-figuras" in args
-    names = [a for a in args if not a.startswith("--")] or list(PARTS)
+    names = _expand([a for a in args if not a.startswith("--")]) or list(PARTS)
     unknown = [n for n in names if n not in PARTS]
     if unknown:
-        sys.exit(f"partes desconocidas: {unknown}; disponibles: {list(PARTS)}")
+        sys.exit(f"partes desconocidas: {unknown}; disponibles: {list(PARTS)}; "
+                 f"grupos: {list(GROUPS)}")
+    t_start = time.perf_counter()
     for name in names:
-        compute, plot = PARTS[name]
+        group, compute, plot, _ = PARTS[name]
+        t0 = time.perf_counter()
         if not plots_only:
-            print("calculando", name)
+            print(f"calculando {name} ({group})", flush=True)
             compute()
-        print("dibujando", name)
+        print("dibujando", name, flush=True)
         plot()
-    print("resultados y figuras en", OUT)
+        print(f"   {name}: {time.perf_counter() - t0:.0f} s", flush=True)
+    print(f"resultados y figuras en {OUT} ({time.perf_counter() - t_start:.0f} s en total)")
