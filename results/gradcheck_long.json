@@ -19,7 +19,7 @@
    "jump_ratio_rho": 1.9666329243885483,
    "jump_ratio_p": 1.8742864827074583,
    "grad_norm": 0.016130580218147457,
-   "checkpoint_vs_plain": 0.0,
+   "checkpoint_vs_plain": 1.1362800251384246e-15,
    "directions": {
     "gradient": {
      "ad": 0.01613058021814746,
@@ -66,31 +66,31 @@
       {
        "h": 1e-05,
        "error": 8.53577783096899e-08,
-       "error_checkpoint": 8.53577783096899e-08,
+       "error_checkpoint": 8.535778117950246e-08,
        "branches_crossed": 23
       },
       {
        "h": 3.162277660168379e-06,
        "error": 4.2889001960717175e-08,
-       "error_checkpoint": 4.2889001960717175e-08,
+       "error_checkpoint": 4.2888999090904255e-08,
        "branches_crossed": 4
       },
       {
        "h": 1e-06,
        "error": 6.731626251234165e-08,
-       "error_checkpoint": 6.731626251234165e-08,
+       "error_checkpoint": 6.731625964252867e-08,
        "branches_crossed": 2
       },
       {
        "h": 3.162277660168379e-07,
        "error": 1.6402430181839976e-07,
-       "error_checkpoint": 1.6402430181839976e-07,
+       "error_checkpoint": 1.6402430468821208e-07,
        "branches_crossed": 1
       },
       {
        "h": 1e-07,
        "error": 1.536660414784525e-06,
-       "error_checkpoint": 1.536660414784525e-06,
+       "error_checkpoint": 1.5366604119147078e-06,
        "branches_crossed": 1
       }
      ]
@@ -106,7 +106,7 @@
    "jump_ratio_rho": 1.9617573120386689,
    "jump_ratio_p": 1.627934901085474,
    "grad_norm": 0.011035714444872521,
-   "checkpoint_vs_plain": 0.0,
+   "checkpoint_vs_plain": 1.914163662673611e-15,
    "directions": {
     "gradient": {
      "ad": 0.011035714444872523,
@@ -116,31 +116,31 @@
       {
        "h": 1e-05,
        "error": 2.1173306869067859e-10,
-       "error_checkpoint": 2.1173306869067859e-10,
+       "error_checkpoint": 2.117329114989096e-10,
        "branches_crossed": 7
       },
       {
        "h": 3.162277660168379e-06,
        "error": 4.8988814814736434e-11,
-       "error_checkpoint": 4.8988814814736434e-11,
+       "error_checkpoint": 4.8988972006505463e-11,
        "branches_crossed": 3
       },
       {
        "h": 1e-06,
        "error": 4.868185072819636e-10,
-       "error_checkpoint": 4.868185072819636e-10,
+       "error_checkpoint": 4.868183500901946e-10,
        "branches_crossed": 1
       },
       {
        "h": 3.162277660168379e-07,
        "error": 1.964201381966422e-09,
-       "error_checkpoint": 1.964201381966422e-09,
+       "error_checkpoint": 1.964201224774653e-09,
        "branches_crossed": 0
       },
       {
        "h": 1e-07,
        "error": 2.2179282631888505e-08,
-       "error_checkpoint": 2.2179282631888505e-08,
+       "error_checkpoint": 2.217928247469674e-08,
        "branches_crossed": 0
       }
      ]
@@ -153,31 +153,31 @@
       {
        "h": 1e-05,
        "error": 2.321184357991381e-08,
-       "error_checkpoint": 2.321184357991381e-08,
+       "error_checkpoint": 2.321184266055364e-08,
        "branches_crossed": 21
       },
       {
        "h": 3.162277660168379e-06,
        "error": 2.0413424756365636e-08,
-       "error_checkpoint": 2.0413424756365636e-08,
+       "error_checkpoint": 2.041342383700546e-08,
        "branches_crossed": 5
       },
       {
        "h": 1e-06,
        "error": 6.944252748418058e-08,
-       "error_checkpoint": 6.944252748418058e-08,
+       "error_checkpoint": 6.944252656482045e-08,
        "branches_crossed": 2
       },
       {
        "h": 3.162277660168379e-07,
        "error": 8.686536086904095e-08,
-       "error_checkpoint": 8.686536086904095e-08,
+       "error_checkpoint": 8.686535994968084e-08,
        "branches_crossed": 1
       },
       {
        "h": 1e-07,
        "error": 8.185789299597777e-08,
-       "error_checkpoint": 8.185789299597777e-08,
+       "error_checkpoint": 8.185789391533804e-08,
        "branches_crossed": 1
       }
      ]
@@ -193,7 +193,7 @@
    "jump_ratio_rho": 1.4036344335451334,
    "jump_ratio_p": 1.3767773842082542,
    "grad_norm": 0.010242421827504644,
-   "checkpoint_vs_plain": 0.0,
+   "checkpoint_vs_plain": 3.556384749157401e-15,
    "directions": {
     "gradient": {
      "ad": 0.010242421827504644,
@@ -240,31 +240,31 @@
       {
        "h": 1e-05,
        "error": 2.9667715174179997e-08,
-       "error_checkpoint": 2.9667715174179997e-08,
+       "error_checkpoint": 2.9667703618475158e-08,
        "branches_crossed": 16
       },
       {
        "h": 3.162277660168379e-06,
        "error": 2.81073209086707e-07,
-       "error_checkpoint": 2.81073209086707e-07,
+       "error_checkpoint": 2.810731975310051e-07,
        "branches_crossed": 5
       },
       {
        "h": 1e-06,
        "error": 3.8834735942176836e-07,
-       "error_checkpoint": 3.8834735942176836e-07,
+       "error_checkpoint": 3.8834737097747803e-07,
        "branches_crossed": 3
       },
       {
        "h": 3.162277660168379e-07,
        "error": 2.220329975387417e-06,
-       "error_checkpoint": 2.220329975387417e-06,
+       "error_checkpoint": 2.2203299869431478e-06,
        "branches_crossed": 1
       },
       {
        "h": 1e-07,
        "error": 7.420524224351354e-07,
-       "error_checkpoint": 7.420524224351354e-07,
+       "error_checkpoint": 7.420524339908492e-07,
        "branches_crossed": 0
       }
      ]

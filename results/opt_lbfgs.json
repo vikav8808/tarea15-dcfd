@@ -9,8 +9,8 @@
    "iters": 1000,
    "value_and_grad_evals": 1000,
    "monitor_forward_sims": 1001,
-   "seconds_total": 107.74925098300082,
-   "seconds_compile_estimate": 11.222628244000589,
+   "seconds_total": 102.77820904600003,
+   "seconds_compile_estimate": 10.533063350000248,
    "misfit": 2.402143483847303e-07,
    "err_l2": 0.002344199406464788,
    "err_max": 0.015474175198958329
@@ -20,8 +20,8 @@
    "iters": 1000,
    "value_and_grad_evals": 1000,
    "monitor_forward_sims": 1001,
-   "seconds_total": 109.88471580499936,
-   "seconds_compile_estimate": 11.222628244000589,
+   "seconds_total": 102.39193559800015,
+   "seconds_compile_estimate": 10.533063350000248,
    "misfit": 1.0297699932841882e-08,
    "err_l2": 0.0001515776604911026,
    "err_max": 0.0018801075378938048
@@ -31,8 +31,8 @@
    "iters": 1000,
    "value_and_grad_evals": 1027,
    "monitor_forward_sims": 1001,
-   "seconds_total": 122.21769322900036,
-   "seconds_compile_estimate": 15.842351987999791,
+   "seconds_total": 110.37289036599987,
+   "seconds_compile_estimate": 16.07845167000005,
    "misfit": 8.164997943558881e-13,
    "err_l2": 3.1205725174290995e-05,
    "err_max": 0.00025650611771377285
@@ -42,8 +42,8 @@
    "iters": 3000,
    "value_and_grad_evals": 3076,
    "monitor_forward_sims": 3001,
-   "seconds_total": 316.9551500329999,
-   "seconds_compile_estimate": 15.842351987999791,
+   "seconds_total": 299.56312486100023,
+   "seconds_compile_estimate": 16.07845167000005,
    "misfit": 5.405103423514852e-17,
    "err_l2": 3.525929700061328e-07,
    "err_max": 3.811659268659895e-06
