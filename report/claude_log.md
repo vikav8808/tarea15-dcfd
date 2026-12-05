@@ -613,3 +613,70 @@ Medido (G1.1, malla reducida 64 x 4, 160 pasos, theta aleatorio; `tests/test_dri
   tramo por defecto y 0 con tramo 7.
 - No previsto en el plan: los tests nuevos tardan 78 s (se estimo ~1 min), casi todo
   compilacion; la bateria completa pasara de ~613 s a ~690 s.
+
+### G1.2 y G1.3 Caso debil (predicciones, escritas antes de medir)
+- Calibracion de E_tot (sobrepresion maxima en todo el dominio ~1 % con toda la energia
+  en un intervalo): sin expansion seria dp = (gamma - 1) E_tot g_max, con
+  g_max = 1 / (0.03 sqrt(2 pi)) = 13.3, es decir E_tot = 1.13e-3. Durante los 0.0125 del
+  intervalo parte de la presion ya se ha ido (la onda recorre 0.54 anchuras): factor
+  ~0.95. Prediccion: E_tot entre 1.1e-3 y 1.3e-3 (valor central 1.2e-3). El valor se
+  redondea a dos cifras y se congela.
+- Tiempo de un gradiente (640 pasos, con checkpointing): entre 1 y 3 s (en el plan,
+  1.5-3 s con 1120 pasos).
+- Gradiente frente a diferencias finitas (G1.2): prediccion de que NO cumple 1e-6 en
+  h = 1e-7 y queda cerca del limite en 1e-6, por redondeo y no por ramas. La perdida es
+  -(rho_c - 1) / escala con escala ~ 1e-3: el redondeo de rho_c (~1e-16 a 1e-15) pasa a
+  ~1e-12 en la perdida, y la diferencia centrada lo divide por 2h: ~5e-6 en h = 1e-7,
+  ~5e-7 en h = 1e-6, frente a un gradiente de orden 0.1-1. Con h entre 1e-5 y 1e-3
+  deberia cumplir con margen (flujo suave, perturbaciones del estado ~ 1e-2 h).
+- Suma de las 24 componentes del gradiente: 0 a redondeo (< 1e-10 de la mayor).
+- Instante optimo: (a) a mano t* = 0.1127; (b) argmax de G_k = intervalo 10 (contando
+  desde 1), con G_10 / G_9 ~ 1.005: empate; el retraso de un paso de la fuente puede
+  decidirlo hacia el 9; (c) el maximo del reparto de Adam cae en el 9 o el 10 y la
+  fraccion de energia en los dos intervalos mayores crece con las iteraciones.
+- Linealidad: rho_c - 1 del reparto uniforme frente a la media de los G_k, desviacion
+  < 1 % (cota fijada: 3 %).
+- Mejor pulso cuadrado (300 casos): duracion de UN intervalo, el del argmax de G_k. En
+  regimen lineal rho_c - 1 es la media de los G_k del pulso, y ninguna media supera al
+  maximo. Consecuencia que se predice: en el caso debil Adam NO supera al mejor
+  cuadrado; se acerca a el por debajo.
+
+Medido (calibracion): E_tot = 1.1814e-3 da el 1 % exacto (prediccion 1.1e-3 a 1.3e-3:
+cumplida); se congela `GIRO_E_WEAK = 1.2e-3` (sobrepresion maxima 1.016 %). La
+sobrepresion maxima es la misma con la energia en cualquiera de los 24 intervalos.
+
+Medido (G1.2, `python run_all.py giro_grad`, `results/giro_grad.json`; 640 pasos, perdida
+normalizada, gradiente completo de las 24 incognitas, con checkpointing):
+
+| h | error, theta uniforme | error, theta aleatorio | error que explica el ruido |
+|---|---|---|---|
+| 1e-1 | 1.27e-3 | 8.9e-4 | 9e-11 |
+| 1e-2 | 1.27e-5 | 8.9e-6 | 9e-10 |
+| 1e-3 | 1.27e-7 | 8.9e-8 | 9e-9 |
+| 3.16e-4 | 4.9e-8 | 3.0e-8 | 2.8e-8 |
+| 1e-4 | 1.4e-7 | 1.1e-7 | 9e-8 |
+| 1e-5 | 6.1e-7 | 7.7e-7 | 9e-7 |
+| 1e-6 (requisito) | 7.1e-6 | 8.4e-6 | 9e-6 |
+| 3.16e-7 (requisito) | 3.5e-5 | 2.5e-5 | 2.8e-5 |
+| 1e-7 (requisito) | 8.1e-5 | 9.3e-5 | 9e-5 |
+| 1e-8 | 1.0e-3 | 7.1e-4 | 9e-4 |
+
+- El gradiente NO cumple 1e-6 en ninguno de los tres h del requisito de la base. Cumple
+  (< 1e-6) en h de 1e-5 a 1e-3 (uniforme) y de 1e-5 a 3.16e-3 (aleatorio).
+- Por encima de 1e-3 el error es h^2 limpio (x100 por decada): no hay meseta de ramas.
+- Por debajo de 1e-4 crece como 1 / h. Causa medida: redondeo. El ruido de la perdida
+  (residuo respecto a la prediccion lineal con perturbaciones de 1e-9) tiene desviacion
+  tipica 8.1e-13, que son 4.5 eps en rho_c; el error que ese ruido explica,
+  sqrt(K) sigma / (sqrt(2) h |g|), coincide con el medido en todos los h <= 1e-4 (ultima
+  columna). La perdida resta 1 a rho_c y divide por 1.24e-3: amplifica el redondeo ~800
+  veces.
+- Prediccion: acertada en el mecanismo y en "h = 1e-7 no cumple", fallada en la magnitud
+  (prediccion 5e-7 en h = 1e-6 y 5e-6 en 1e-7; medido 7e-6 y 8e-5, unas 15 veces mas).
+  Error de la prediccion: use sigma / (2 h) para UNA componente con gradiente de orden 1
+  y olvide el factor sqrt(24) / |g| = 16 de la norma del gradiente completo.
+- Suma de las 24 componentes del gradiente / mayor componente: -9.2e-16 y -6.3e-16.
+- Tiempo: gradiente 1.82 s, simulacion 0.218 s (cociente 8.4). Prediccion 1-3 s: cumplida.
+- Error de planificacion de Claude: se supuso que `jax.vmap` aceleraria los barridos. La
+  parte tardo 576 s: cada lote de 48 simulaciones con `vmap` tarda ~19 s, mas que 48
+  simulaciones sueltas (48 x 0.22 = 10.5 s). En esta malla y en CPU, `vmap` no ahorra
+  tiempo; el coste de G1.3 y G2.3 se recalcula con este dato antes de lanzarlos.

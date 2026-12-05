@@ -878,6 +878,102 @@ def compute_cfl_history():
     _dump("cfl_history.json", out)
 
 
+# ----------------------------------------------------------------------- giro
+# Pulso de calentamiento que comprime el centro (src/dcfd/drive.py), 256 x 4.
+# E_tot del caso debil: 1.1814e-3 da una sobrepresion maxima del 1 % en todo el
+# dominio con toda la energia en un intervalo; se redondea a dos cifras y se congela.
+GIRO_E_WEAK = 1.2e-3
+GIRO_HS = tuple(float(h) for h in 10.0 ** np.arange(-1.0, -8.25, -0.5))   # 1e-1 ... 1e-8
+
+
+def _giro_gradient_table(e_tot, thetas, **problem_kw):
+    """Gradiente de la perdida respecto a theta (jax.grad, con checkpointing)
+    frente a diferencias finitas centradas, tabla por h; ruido de redondeo de
+    la perdida (residuo respecto a la prediccion lineal con perturbaciones de
+    tamano 1e-9) y tiempo de un gradiente. Solo mide."""
+    import time
+
+    import jax
+    import jax.numpy as jnp
+
+    from dcfd import drive
+    from dcfd.gradcheck import H_REQUIREMENT
+
+    pr = drive.make_problem(e_tot, **problem_kw)
+    K = pr["n_intervals"]
+    scale = drive.uniform_scale(pr)
+    loss = drive.make_loss(pr, scale)
+    f = jax.jit(loss)
+    f_batch = jax.jit(jax.vmap(loss))
+    value_and_grad = jax.jit(jax.value_and_grad(loss))
+    forward = jax.jit(drive.make_loss(pr, scale, checkpoint=False))
+    out = dict(e_tot=e_tot, nsteps=pr["nsteps"], n_intervals=K, scale=scale,
+               h_requirement=list(H_REQUIREMENT), points={})
+    for name, theta in thetas.items():
+        theta = jnp.asarray(theta)
+        value, g = value_and_grad(theta)
+        g = np.asarray(g)
+        norm = float(np.linalg.norm(g))
+        rows = []
+        for h in sorted(set(GIRO_HS) | set(H_REQUIREMENT), reverse=True):
+            batch = jnp.concatenate([theta + h * jnp.eye(K), theta - h * jnp.eye(K)])
+            v = np.asarray(f_batch(batch))
+            g_fd = (v[:K] - v[K:]) / (2.0 * h)
+            rows.append(dict(h=h, error=float(np.linalg.norm(g - g_fd)) / norm,
+                             in_requirement=bool(any(abs(h - r) < 1e-12 * r for r in H_REQUIREMENT))))
+        # ruido de redondeo de la perdida
+        rng = np.random.default_rng(1)
+        res = []
+        for _ in range(60):
+            d = 1e-9 * rng.normal(size=K)
+            res.append(float(f(theta + jnp.asarray(d))) - float(value) - float(g @ d))
+        sigma = float(np.std(res))
+        for r in rows:  # error que explica ese ruido: sqrt(K) sigma / (sqrt(2) h |g|)
+            r["error_from_noise"] = float(np.sqrt(K) * sigma / (np.sqrt(2.0) * r["h"] * norm))
+        out["points"][name] = dict(
+            theta=[float(t) for t in theta], loss=float(value), grad=[float(x) for x in g],
+            grad_norm=norm, grad_sum_over_max=float(g.sum() / np.abs(g).max()), table=rows,
+            loss_noise_sigma=sigma, rho_c_noise_in_eps=sigma * abs(scale) / np.finfo(float).eps,
+            requirement_errors=[r["error"] for r in rows if r["in_requirement"]],
+            h_below_1e6=[r["h"] for r in rows if r["error"] < 1e-6])
+    theta = jnp.asarray(next(iter(thetas.values())))
+
+    def median_time(fn):
+        fn(theta)
+        times = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            jax.block_until_ready(fn(theta))
+            times.append(time.perf_counter() - t0)
+        return float(np.median(times))
+
+    out["t_grad"], out["t_forward"] = median_time(value_and_grad), median_time(forward)
+    out["grad_over_forward"] = out["t_grad"] / out["t_forward"]
+    return out
+
+
+def _giro_print_gradient(name, r):
+    print(f"   {name}: E_tot = {r['e_tot']:g}, {r['nsteps']} pasos; gradiente {r['t_grad']:.2f} s, "
+          f"simulacion {r['t_forward']:.3f} s (cociente {r['grad_over_forward']:.1f})")
+    for point, p in r["points"].items():
+        print(f"   theta {point}: |g| = {p['grad_norm']:.4f}, suma(g) / max|g| = "
+              f"{p['grad_sum_over_max']:.1e}, ruido de L = {p['loss_noise_sigma']:.1e} "
+              f"({p['rho_c_noise_in_eps']:.1f} eps en rho_c)")
+        print("        h        error      error que explica el ruido")
+        for row in p["table"]:
+            print(f"     {row['h']:.3e}  {row['error']:.3e}  {row['error_from_noise']:.3e}"
+                  + ("   <- h del requisito" if row["in_requirement"] else ""))
+
+
+def compute_giro_grad():
+    """G1.2: gradiente respecto a theta frente a diferencias finitas, caso debil."""
+    thetas = {"uniforme": np.zeros(24), "aleatorio": np.random.default_rng(0).normal(size=24)}
+    out = _load("giro_grad.json") if (OUT / "giro_grad.json").exists() else {}
+    out["debil"] = _giro_gradient_table(GIRO_E_WEAK, thetas)
+    _dump("giro_grad.json", out)
+    _giro_print_gradient("caso debil", out["debil"])
+
+
 def _no_plot():
     pass
 
@@ -889,6 +985,7 @@ GROUPS = {
     "gradiente": "gradiente con jax.grad frente a diferencias finitas (paso 2)",
     "coste": "memoria y tiempo del gradiente, checkpointing (paso 3); solo Linux",
     "optimizacion": "optimizacion con el gradiente (paso 4)",
+    "giro": "giro: pulso de calentamiento que comprime el centro (src/dcfd/drive.py)",
 }
 PARTS = {
     # --- validacion
@@ -915,6 +1012,8 @@ PARTS = {
     "opt_hessian": ("optimizacion", compute_opt_hessian, plot_opt_hessian, "opt_hessian.json"),
     "opt_lbfgs": ("optimizacion", compute_opt_lbfgs, _no_plot, "opt_lbfgs.json"),
     "cfl_history": ("optimizacion", compute_cfl_history, _no_plot, "cfl_history.json"),
+    # --- giro
+    "giro_grad": ("giro", compute_giro_grad, _no_plot, "giro_grad.json"),
 }
 
 
