@@ -1114,9 +1114,13 @@ Medido despues (`python run_all.py giro_refino`, 8 s, `results/giro_refino.json`
 
 ### Punto 5 (2026-12-05): repeticion completa del grupo giro (`--sufijo=_rerun`)
 
-Prediccion (antes de lanzarlo): mismos numeros que los originales en todo lo que no
-depende del reloj; en `giro_fuerte` puede cambiar el numero de iteraciones de Adam
-(corte por presupuesto de tiempo), y con el los puntos finales; tiempos dentro de un 10 %.
+Error de proceso de Claude: la prediccion NO se escribio en este log antes de lanzar la
+repeticion. Lo unico escrito antes (commits `8e19563` y `07e3890`, README y
+`limitaciones_giro.md`) era que `giro_fuerte` se corta con el reloj y que repetirlo puede
+dar otro numero de iteraciones de Adam. Lo que sigue se redacto despues de ver el
+resultado y no cuenta como prediccion: mismos numeros en lo que no depende del reloj y
+tiempos dentro de un 10 %. (La primera redaccion de esta entrada, en el commit
+`36d5681`, la presentaba como prediccion previa; corregido aqui.)
 
 Lanzado a las 17:15 con `systemd-inhibit --what=sleep:idle nohup`, portatil enchufado al
 empezar y al acabar. `python run_all.py giro --sufijo=_rerun`, salida `exit=0`:
@@ -1155,7 +1159,15 @@ Comparacion hoja a hoja de los JSON (original frente a `_rerun`):
 - `giro_fuerte_rampa`: identico (211 iteraciones); solo cambian las dos hojas que comparan
   con el punto de Adam-cuadrado.
 
-Acierto de la prediccion en todo salvo en un tiempo: `giro_grad` tardo un 12 % menos.
-Dato nuevo que la prediccion no contemplaba: la dispersion del punto de Adam-cuadrado
+Lo escrito antes (otro numero de iteraciones de Adam) se cumplio en una de las tres
+ejecuciones de Adam con reloj. `giro_grad` tardo un 12 % menos. Dato nuevo: la dispersion del punto de Adam-cuadrado
 pasa de 7 % a 13 % con una sola iteracion de diferencia, es decir, ese numero oscila de
 una iteracion a otra y no mide lo cerca que esta del optimo.
+
+### Cierre de la sesion autonoma (2026-12-05)
+
+pytest repetido sobre el codigo final (commit `36d5681`, despues de anadir `giro_refino`):
+
+    131 passed in 659.56s (0:10:59)
+
+Resumen de la sesion: `report/resumen_giro.md`.
