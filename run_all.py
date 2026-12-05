@@ -407,8 +407,11 @@ def compute_cost():
     _dump("cost.json", data)
 
 
-# tamano del tramo del checkpointing: None = el actual (~ sqrt(nsteps))
-COST_SEGMENTS = {256: (1, 2, 4, 8, None), 1024: (2, 3, 8, 16, None), 2048: (2, 4, 8, 16, None)}
+# tamano del tramo del checkpointing. El ultimo de cada lista es el tramo por
+# defecto ANTERIOR, round(sqrt(nsteps)), escrito de forma explicita: con None se
+# mediria el tramo por defecto actual (sqrt(nsteps / 157) = 1, 3 y 4), que ya
+# esta en la lista, y se perderia la comparacion con el anterior.
+COST_SEGMENTS = {256: (1, 2, 4, 8, 16), 1024: (2, 3, 8, 16, 32), 2048: (2, 4, 8, 16, 45)}
 
 
 def compute_cost_segment():
@@ -424,7 +427,9 @@ def compute_cost_segment():
         for n_inner in segments:
             r = run_one("grad_ckpt", COST_N, nsteps, n_inner)
             n_outer, n_in, rest = split_steps(nsteps, n_inner)
-            r.update(n_inner=n_in, n_outer=n_outer, rest=rest, default_segment=n_inner is None)
+            r.update(n_inner=n_in, n_outer=n_outer, rest=rest,
+                     default_segment=n_in == split_steps(nsteps)[1],
+                     previous_default_segment=n_in == int(round(nsteps ** 0.5)))
             data.append(r)
             print(f"   {nsteps} pasos, tramo {n_in}: {r['t_run']:.2f} s, "
                   f"anadida {r['run_peak_mb'] - r['rss_before_runs_mb']:.0f} MB", flush=True)
