@@ -2,6 +2,8 @@
 
 Revisión: repaso posterior del trabajo, también con ayuda de Claude; sus observaciones se contrastaron con medidas.
 
+Nota sobre las fechas: las filas del 2026-11-16 y del 2026-12-01 corresponden a trabajo hecho en el chat antes de crear el repositorio (primer commit, `4368ebd`, del 2026-12-02); por eso son anteriores al historial de git y no tienen commit asociado.
+
 Tests a 2026-12-03: 104 (`pytest --collect-only`); a 2026-12-05: 111. Las cifras de tests de las secciones fechadas (54, 70) son las de ese dia.
 
 | Fecha | Prompt (resumen) | Que produjo Claude | Error encontrado | Como se detecto | Arreglo |
