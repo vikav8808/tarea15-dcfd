@@ -1,16 +1,20 @@
 # Registro de trabajo con Claude
 
+Revisión: repaso posterior del trabajo, también con ayuda de Claude; sus observaciones se contrastaron con medidas.
+
+Tests a 2026-12-03: 104 (`pytest --collect-only`); a 2026-12-05: 111. Las cifras de tests de las secciones fechadas (54, 70) son las de ese dia.
+
 | Fecha | Prompt (resumen) | Que produjo Claude | Error encontrado | Como se detecto | Arreglo |
 |---|---|---|---|---|---|
 | 2026-11-16 | Solver Euler 2D en JAX con tests (paso 1) | Test de orden 2 sobre mallas 16-32-64 con umbral 1.7 | El orden medido entre 32 y 64 es solo 1.77: esas mallas estan en regimen pre-asintotico (el limitador recorta los extremos) y el test pasaba por un margen minimo, sin demostrar orden 2 | Imprimiendo los errores L1 y los ordenes malla a malla en vez de fiarse de que el test pasaba | Mallas 32-64-128 (orden medido 1.91) y umbral 1.8 |
 | 2026-12-01 | Que instalar en Ubuntu para ejecutar el repo | Lista de comandos (venv + pip + pytest) | Las instrucciones ignoraban que ROS 2 anade su `PYTHONPATH` a cada terminal: `pytest` intentaba cargar el plugin `launch_testing` de ROS y abortaba con `ModuleNotFoundError: osrf_pycommon` | Al ejecutar `pytest -q` en el entorno virtual | `unset PYTHONPATH` en la terminal de trabajo |
 | 2026-12-02 | Paso 2: verificar el gradiente con diferencias finitas | El plan inicial (y `test_grad_smoke.py`) derivaba sobre el pulso de presion con gas en reposo y limitador van Leer | En ese estado el esquema NO es derivable: las pendientes valen exactamente 0 y van Leer/minmod tienen un pico ahi, asi que ninguna diferencia finita puede converger al valor de jax.grad. Tambien minmod falla en estados suaves (pico en \|a\| = \|b\|) | Comparando derivadas laterales hacia delante y hacia atras: su diferencia relativa se queda en ~0.1 al bajar h de 1e-4 a 1e-6 con van Leer, y cae como O(h) con un limitador suave | Limitador de van Albada (suave) para gradientes; verificacion en un estado suave generico; test que documenta el fallo |
 | 2026-12-02 | Solver para la Tarea 15 ("JAX finite volume solver from Task 9") | Un solver sin separacion dimensional, sin `vmap` y sin version NumPy, presentado como "el solver de la tarea" | No se ajustaba a la letra del enunciado: la Tarea 7 pide esquema con separacion dimensional y la 9 pide `jit`, `vmap`, `lax.scan` y resultados JAX = NumPy a redondeo. Claude lo menciono solo de pasada | Releyendo el enunciado de las Tareas 7 y 9 y preguntando punto por punto si el solver lo cumplia | Opcion `scheme="split"` (Strang), `simulate_batch` con `vmap`, gemelo `numpy_reference.py` y tests de equivalencia |
-| 2026-12-02 | Paso 2: test del requisito "error del gradiente < 1e-6" | Un test que exigia < 1e-6 en derivadas direccionales aleatorias, suponiendo que el error de las diferencias finitas centradas baja como O(h^2) | El supuesto es falso para este esquema: el error baja como O(h) (min/max/where de HLLC lo hacen derivable solo a trozos) y una direccion aleatoria solo proyecta ~1/32 del gradiente, asi que el mejor error alcanzable se queda entre 1e-9 y ~6e-7 segun la direccion: margen insuficiente | Estudio de convergencia de la derivada direccional para h entre 1e-4 y 3e-7 en las dos variantes del esquema | El requisito se comprueba con el gradiente completo (norma) y con la direccion del gradiente; las direcciones aleatorias se documentan con cota 1e-5 |
+| 2026-12-02 | Paso 2: test del requisito "error del gradiente < 1e-6" | Un test que exigia < 1e-6 en derivadas direccionales aleatorias, suponiendo que el error de las diferencias finitas centradas baja como O(h^2) | El supuesto es falso para este esquema (min/max/where de HLLC lo hacen derivable solo a trozos). [Corregido el 2026-12-03: aqui se escribio que el error "baja como O(h)", y eso no es lo medido. Lo medido es una meseta mientras h es mayor que la distancia al cambio de rama mas cercano y una caida brusca por debajo; ver la entrada del 2026-12-03 y `results/gradcheck.json`.] Ademas, una direccion aleatoria solo proyecta ~1/32 del gradiente, asi que el mejor error alcanzable se queda entre 1e-9 y ~6e-7 segun la direccion: margen insuficiente | Estudio de convergencia de la derivada direccional para h entre 1e-4 y 3e-7 en las dos variantes del esquema | El requisito se comprueba con el gradiente completo (norma) y con la direccion del gradiente; las direcciones aleatorias se documentan con cota 1e-5 |
 | 2026-12-02 | Paso 3: checkpointing del gradiente (`scan` anidado + `jax.checkpoint`) | `simulate_checkpointed` y, en su docstring, la prediccion de que la memoria O(sqrt(nsteps)) se paga con "aproximadamente una simulacion directa adicional" de tiempo | La medida lo desmiente: con checkpointing el gradiente no tarda mas sino MENOS, entre 0.6 y 1.0 simulaciones directas menos (5-10 % mas rapido) en los cuatro tamanos medidos. La prediccion contaba solo el recalculo y no el coste de escribir y leer los intermedios de todos los pasos | `results/cost.json` (n=64, 32-256 pasos, un proceso por configuracion): t_grad_ckpt / t_grad = 0.92, 0.94, 0.90, 0.95 | Docstring corregido con el dato medido; el informe usara los tiempos de `cost.json`, no la estimacion |
 | 2026-12-02 | Paso 3: cuanto cuesta el gradiente frente a una simulacion | La prediccion de que `jax.grad` costaria entre 2 y 4 simulaciones directas (regla habitual del modo inverso) | La medida da 10.5-10.8 simulaciones (9.5-10.3 con checkpointing), unas 3 veces por encima del limite superior predicho. La regla 2-4 cuenta operaciones aritmeticas, no el trasiego de memoria de los intermedios de `lax.scan` | `results/cost.json`: t_grad / t_forward = 10.72, 10.54, 10.48, 10.82 para 32, 64, 128 y 256 pasos | Ninguna cifra de coste se da ya sin medir; el entregable de coste sale de `cost.json` |
-| 2026-12-02 | Paso 4: plan de la optimizacion (problema A) | Un plan que usaba `cases.pressure_pulse` (gaussiana sin periodizar) en un dominio periodico, con partidas de centro hasta 0.3 y anchura hasta 0.16 | El pulso no es periodico: con centro 0.3 y anchura 0.16 queda un salto de presion en el borde del dominio, que el esquema ve como una discontinuidad que depende de los parametros que se optimizan | Revision del plan por la autora antes de escribir codigo | Caso nuevo `cases.periodic_pulse` (exp de cosenos, periodico y suave, tiende a la gaussiana); `test_periodic_pulse_*` comprueban la periodicidad y que el caso antiguo si tiene salto |
-| 2026-12-02 | Paso 4: plan de la optimizacion (problema A) | Optimizar la anchura directamente y contar "anchura negativa" como partida no convergida | El pulso depende de anchura^2: w y -w son el mismo pulso, asi que el signo no es criterio de nada y la incognita tenia dos valores equivalentes | Revision del plan por la autora | Se optimiza log(anchura / 0.1); la amplitud, directa |
+| 2026-12-02 | Paso 4: plan de la optimizacion (problema A) | Un plan que usaba `cases.pressure_pulse` (gaussiana sin periodizar) en un dominio periodico, con partidas de centro hasta 0.3 y anchura hasta 0.16 | El pulso no es periodico: con centro 0.3 y anchura 0.16 queda un salto de presion en el borde del dominio, que el esquema ve como una discontinuidad que depende de los parametros que se optimizan | Revision del plan antes de escribir codigo | Caso nuevo `cases.periodic_pulse` (exp de cosenos, periodico y suave, tiende a la gaussiana); `test_periodic_pulse_*` comprueban la periodicidad y que el caso antiguo si tiene salto |
+| 2026-12-02 | Paso 4: plan de la optimizacion (problema A) | Optimizar la anchura directamente y contar "anchura negativa" como partida no convergida | El pulso depende de anchura^2: w y -w son el mismo pulso, asi que el signo no es criterio de nada y la incognita tenia dos valores equivalentes | Revision del plan | Se optimiza log(anchura / 0.1); la amplitud, directa |
 | 2026-12-02 | Paso 4: comparar van Albada y van Leer en el problema A (prediccion pedida antes de ejecutar) | Prediccion: "con van Leer la verificacion del gradiente quedara por encima de 1e-6" | Desmentida: el gradiente de los 4 parametros coincide con diferencias finitas a 7.9e-10 con van Leer (6.9e-10 con van Albada). Los parametros solo mueven la presion y la velocidad inicial es 0 para cualquier valor, asi que la perdida no cruza el pico del limitador al variarlos. Si se nota en la convergencia de las diferencias finitas: irregular con van Leer (2.0e-6 con h=1e-5), O(h^2) limpio con van Albada | `results/opt_params.json`, campo `gradcheck` de cada limitador | Ninguno en el codigo; la segunda mitad de la prediccion (misma convergencia de Adam) si se cumplio: 1 % en la iteracion 80 (van Leer) y 81 (van Albada) |
 | 2026-12-02 | Paso 4, problema B: informar de la perdida y del error de la densidad recuperada | Un primer resumen hecho solo con los valores de la ultima iteracion, del que salia que la ejecucion con suavidad "tiene mas perdida (2.2e-6) pero menos error (1.7e-4)" que la principal | Enganoso: la iteracion 1000 de la ejecucion regularizada cae en medio de un salto de la perdida (x2.4 por iteracion desde la 990). Antes del salto tenia MENOS perdida (7.0e-9, iteracion 979) y mucho menos error (1.5e-5, iteracion 987) que la principal. La ejecucion principal tiene otro salto (x5.1 en la iteracion 869), del que se recupera | Al mirar `results/opt_field.png` y `opt_field_reg.png` en vez de fiarse de los numeros finales | `opt_field.json` guarda final, minimo e iteracion del minimo y el mayor salto; ejecucion de diagnostico con lr = 0.003, sin saltos (mayor cociente entre iteraciones 0.998). La causa (paso constante de Adam cerca del minimo) es una hipotesis compatible con ese diagnostico, no esta demostrada |
 | 2026-12-02 | Paso 4, problema B: explicar por que perdida y error de la densidad no bajan a la vez | Explicacion dada en el plan: "el esquema disipa las escalas cercanas al tamano de celda, asi que la perdida casi no las ve" | Solo a medias: un modo de Fourier puro de escala de malla se ve entre 8 y 34 veces menos que uno de gran escala, lo que no basta para explicar que el error que queda se vea 4500 veces menos (2.1e-5 frente a 9.8e-2 de perdida por unidad de energia). Lo que queda no son modos puros sino combinaciones: el hessiano tiene numero de condicion 6.4e5 y el 97.7 % del error esta en sus 73 direcciones menos visibles (de 1024), que son de escala de malla (99.98 % de su energia en longitudes de onda <= 4 celdas) | `mode_sensitivity` y `hessian_spectrum` en `results/opt_field.json` | La explicacion del informe se apoya en el espectro del hessiano, no en la disipacion modo a modo |
@@ -19,8 +23,34 @@
 | 2026-12-02 | Paso 5: notebook de entrega que se ejecute en menos de 5 minutos con `QUICK = True` | Una primera version con una estimacion previa de ~250 s | La estimacion era falsa: tardo 5 min 23 s (318 s). Lo que domina no son las simulaciones sino las compilaciones de JAX (10-20 s por cada `jit` de un gradiente), que la estimacion contaba a la baja | `jupyter nbconvert --execute` con el tiempo por celda | Se quitaron compilaciones repetidas (reutilizar el gradiente ya calculado, la partida nominal de A como fila 0 del lote de `vmap`, la ejecucion con suavidad de B y la comparacion A/B leidas de `results/` en modo rapido): 4 min 4 s medidos |
 | 2026-12-02 | Paso 5: textos que comentan cada figura y cada numero del notebook | Comentarios escritos ANTES de ver la salida: "la deriva de conservacion es ~1e-15", "en el estado suave la curva de error del gradiente tiene forma de V", "el 90 % del error esta en direcciones con autovalor < 1e-3 del maximo" | Tres afirmaciones no coincidian con lo que el propio notebook imprimia: la deriva es 1e-13 (1e-16 relativa); la curva del estado suave es irregular (derivable a trozos por HLLC), con un minimo optimista; y en la malla rapida de 16 x 16 no hay ningun autovalor por debajo de ese umbral (condicion 8e2, no 6e5) | Leyendo la salida y las figuras del notebook ejecutado, celda a celda | Textos corregidos; la metrica del hessiano pasa a ser "el 10 % de direcciones menos visibles", valida en las dos mallas |
 | 2026-12-02 | Paso 3: medir el coste en memoria del gradiente (`src/dcfd/cost.py`, codigo escrito en el chat) | Una medida basada en `resource.getrusage(...).ru_maxrss`, con cada configuracion en un proceso nuevo "para que el pico no se arrastre" | Error del codigo: en Linux `ru_maxrss` se hereda del proceso padre a traves de fork/exec. La "memoria base" (1239.4921875 MB) no era la del proceso medido sino la de `run_all.py`, y tapaba todo lo que quedara por debajo: de ahi salieron las frases "el checkpointing no supera la base" y "+0 MB", que no median nada. La memoria del gradiente normal tambien estaba mal (+520 MB con 64 pasos; real 1272 MB) | La base era identica al byte en los doce procesos independientes de `cost.json`. Comprobado despues con un padre que reserva 0, 400 y 1200 MB: el hijo da `ru_maxrss` = 12, 412 y 1212 MB y `VmHWM` = 9.6 MB en los tres casos | Medida con `VmHWM` de `/proc/self/status`, mas la memoria anadida por las llamadas ya compiladas (reiniciando el pico con `/proc/self/clear_refs`); `tests/test_cost.py` reproduce el fallo (hijo: VmHWM 151 MB, ru_maxrss 1663 MB con un padre de 1.5 GB); barrido repetido y ampliado hasta 2048 pasos |
-| 2026-12-02 | Repetir el barrido de coste con la medida corregida | Un primer barrido nuevo cuyos tiempos salian hasta un 60 % mas lentos y con mucha dispersion, que estuve a punto de guardar como resultado | El portatil estaba funcionando con bateria (y se enchufo a mitad del barrido): los tiempos no eran comparables entre si ni con los anteriores. La memoria no cambiaba | Al comparar con los tiempos de la tarde (0.29 s frente a 0.43-0.60 s el mismo gradiente) y mirar `/sys/class/power_supply` | Barrido repetido entero con el equipo enchufado; cada medida guarda `on_ac_power` |
+| 2026-12-02 | Repetir el barrido de coste con la medida corregida | Un primer barrido nuevo cuyos tiempos salian hasta un 60 % mas lentos y con mucha dispersion, que Claude estuvo a punto de guardar como resultado | El portatil estaba funcionando con bateria (y se enchufo a mitad del barrido): los tiempos no eran comparables entre si ni con los anteriores. La memoria no cambiaba | Al comparar con los tiempos de la tarde (0.29 s frente a 0.43-0.60 s el mismo gradiente) y mirar `/sys/class/power_supply` | Barrido repetido entero con el equipo enchufado; cada medida guarda `on_ac_power` |
 | 2026-12-02 | Explicaciones causales del notebook (revision pregunta a pregunta) | Frases dadas como hechos: "el gradiente cuesta 10 simulaciones por escribir y leer los intermedios", "el checkpointing es mas rapido porque maneja menos memoria", "solo se cumple 1e-6 si el limitador es suave", "el error esta en los modos que el esquema disipa" | Ninguna estaba medida: las dos primeras son hipotesis; la tercera es falsa tal como esta escrita (van Leer y minmod cumplen 1e-6 en el estado suave); la cuarta contradice el propio dato de `mode_sensitivity` (factor 8-34 de un efecto de 2300) | Preguntando por la medida que respalda cada frase | En la seccion de coste del notebook ya no se afirma ninguna causa sin medida. El resto de frases (limitador, disipacion, condicionamiento "al refinar") sigue pendiente de corregir |
+| 2026-12-03 | Paso 4, problema B: espectro del hessiano (`hessian_spectrum`), detectado en la revision | Una funcion que devolvia los autovalores de J^T J / norma y los llamaba "hessiano de la perdida" | Factor 2: como L = r.r / norma, el hessiano en la solucion es 2 J^T J / norma. Los autovalores citados (2.8e-7 a 0.18) eran la mitad de los verdaderos (5.7e-7 a 0.37). La frase "L ~ dq^T H dq" solo era cierta con la matriz que se calculaba, no con el hessiano; el numero de condicion (6.4e5) y la prediccion del modelo cuadratico (3.0e-6) no cambian | Revision; confirmado derivando el factor y comparando con `jax.hessian` en malla 8 x 8 (diferencia maxima 5.8e-15 relativa con el factor 2) | `hessian_spectrum` devuelve 2 J^T J / norma; `quadratic_model` = (1/2) dq^T H dq; tests `test_hessian_spectrum_matches_jax_hessian` y `test_quadratic_model_is_half_dq_H_dq`; el espectro pasa a `results/opt_hessian.json` (parte `opt_hessian` de `run_all.py`) |
+| 2026-12-03 | Plan de la correccion del hessiano: umbral de "autovalor pequeno" relativo al maximo | Claude propuso "lambda < 5.6e-4 lambda_max, el mismo conjunto de 73" | Afirmado sin calcular: 1e-4 / 0.1828 = 5.47e-4, no 5.6e-4, y hay un autovalor en 5.52e-4 lambda_max. Con 5.6e-4 son 74 autovalores y el 91.8 % del error, no 73 y el 91.5 % | Al calcular el espectro de 32 x 32 antes de hacer el commit | Se descarta ese umbral (elegido para reproducir un recuento). Criterio nuevo, fijado en la revision sin mirar el resultado: 1e-3 lambda_max como principal y tabla con 1e-2, 1e-3 y 1e-4 |
+| 2026-12-03 | Problema B: criterio de "direccion poco visible" del hessiano | Hasta ahora, umbral absoluto "autovalor < 1e-4" (sobre J^T J / norma), del que salian "73 autovalores con el 91.5 % del error" | No es un error de calculo sino de criterio: un umbral absoluto depende de la normalizacion de la perdida (con el factor 2 corregido el mismo numero 1e-4 selecciona otro conjunto) y se eligio despues de ver el espectro. Ademas, una sola cifra oculta cuanto depende del corte: la fraccion va del 54 % al 99 % | Al corregir el factor 2 del hessiano | Umbral relativo a lambda_max (`LOW_EIG_REL = 1e-3`) y tabla de tres umbrales en `results/opt_hessian.json` y en el notebook: 1e-2 -> 229 autovalores, 99.0 %; 1e-3 -> 93, 94.6 %; 1e-4 -> 30, 53.8 % |
+| 2026-12-03 | Revision: el requisito < 1e-6 se informaba con el mejor h | `full_gradient_error` devolvia el minimo sobre h = (1e-6, 1e-7) y los tests y el log citaban "mejor error" (8.50e-08; 4.84e-11 en una curva con vecinos de 2.6e-7 y 4.4e-9) | Seleccion a posteriori: el minimo de una curva irregular no es el error de la verificacion. Afectaba a `test_gradient.py`, `test_optimize.py`, `run_all.py`, el notebook y este log | Revision | Ningun minimo sobre h: tabla completa por h en `results/gradcheck.json` y tests que exigen la cota en todos los h de un conjunto fijo |
+| 2026-12-03 | Fijar de antemano el h de la verificacion | Claude propuso h = eps^(1/3) ~ 6.1e-6, "optimo de la diferencia centrada" | El criterio supone error de truncamiento O(h^2), que este esquema no tiene (y este log ya decia el 2026-12-02 que es derivable solo a trozos). Con ese h el gradiente completo NO cumple el requisito: 2.02e-6 (split) y 1.89e-6 (unsplit) | Al calcular la tabla por h antes de tocar los tests | Se conserva el dato en la tabla y en `test_full_gradient_at_cube_root_eps_fails_in_a_few_components`. Medido con `dcfd.branches`: en ese h el 99.98 % (split) y el 100.00 % (unsplit) del error al cuadrado esta en las 80 y 47 incognitas (de 1024) que tienen un cambio de rama del min/max de las velocidades de Davis a menos de h; mediana del error del resto, 5e-11 de la norma del gradiente |
+| 2026-12-03 | Regla propuesta en la revision para el h del requisito: "h menor que la distancia medida a la rama mas cercana" | Claude la aplico y propuso h = 3.16e-8 | Error de la revision: la regla no es aplicable. La rama mas cercana esta a 7.7e-8 (split), y por debajo de ~1e-7 domina el redondeo (el error crece como 1 / h: 8.5e-8, 2.7e-7, 5.7e-7, 8.2e-7 para h = 1e-7, 3.16e-8, 1.49e-8, 1e-8). Ademas la distancia minima depende del estado y de la malla | Tabla por h hasta 3.16e-9 | Regla retirada. Requisito: gradiente completo < 1e-6 en h = 1e-6, 3.16e-7 y 1e-7 (split y unsplit). Estos h se eligieron DESPUES de ver los datos; la razon es la estructura medida (ramas por encima de ~1e-6, redondeo por debajo de ~1e-7). 3.16e-8 y sqrt(eps) quedan solo en la tabla |
+| 2026-12-03 | Prediccion antes de medir: "los problemas A y B cumplen < 1e-6 en los tres h" | Prediccion de Claude | Fallo en B: la derivada direccional del test (16 x 16, direccion aleatoria) da 7.0e-8, 2.6e-7 y 1.01e-6 en h = 1e-6, 3.16e-7 y 1e-7. A si cumple (<= 5.9e-9 a 16 x 16; <= 3.5e-9 a 32 x 32 con los dos limitadores) | Midiendo antes de cambiar el test | Medido: es redondeo. La direccion del test solo ve el 0.6 % del gradiente (derivada 8.5e-3 frente a norma 1.32), el suelo eps L / (h \|derivada\|) vale 3e-7 en h = 1e-7 y el error cambia de signo y tamano de forma erratica entre h vecinos (-5.0e-7, +1.0e-6, -1.1e-6, +6.8e-7). En la direccion del gradiente el error es <= 1.7e-9 en todo el intervalo. Cambio de criterio tras la revision (2026-12-03): `test_b_gradient_matches_finite_differences` exigia < 1e-6 en el MEJOR de tres h con una direccion aleatoria; ahora exige, en todos los h de 1e-5 a 1e-7, < 1e-6 a lo largo del gradiente y < 1e-5 en la direccion aleatoria (el mismo convenio que en `test_gradient.py`). La justificacion es la medida anterior: esa direccion solo ve el 0.6 % del gradiente |
+| 2026-12-03 | Predicciones antes de medir el gradiente COMPLETO con los tres limitadores (suave y reposo, h = 1e-6, 3.16e-7, 1e-7) | Predicciones de Claude: (a) suave: van Albada cumple, van Leer cumple con menos margen, minmod falla en algun h; (b) reposo: van Albada cumple, van Leer y minmod entre 1e-3 y 1e-1 | Fallan tres: van Leer en el estado suave NO cumple en h = 1e-6 (4.3e-5; si en 3.16e-7 y 1e-7); van Albada en reposo NO cumple en h = 1e-6 (1.62e-6; si en los otros dos, 1.7e-7); van Leer en reposo queda en 0.17-0.21, por encima del intervalo predicho. Aciertos: van Albada suave, minmod suave (falla en 1e-6 y 3.16e-7, cumple en 1e-7) y minmod en reposo (0.06-0.08) | `results/gradcheck_limiters.json` | Ninguno en el codigo. Los textos del notebook sobre el limitador se reescribiran con esta tabla. La causa del 1.62e-6 de van Albada en reposo no se ha medido: ahi el error NO esta concentrado (las 20 peores incognitas llevan el 31 % del error al cuadrado, frente al 100 % en el estado suave) |
+| 2026-12-03 | Predicciones antes de medir el caso largo (32 x 32, cientos de pasos) | Predicciones de Claude: (a) gradiente con y sin checkpointing iguales a mejor que 1e-10; (b) la derivada direccional cumple 1e-6 en h = 3.16e-7 y 1e-7; (c) en h = 1e-6 se cruzan "decenas de veces" mas ramas que en el caso corto | (a) cumplida: son identicos bit a bit. (b) falla en la direccion aleatoria: 1.5e-6 en h = 1e-7 (T = 0.25) y 2.2e-6 en h = 3.16e-7 (T = 0.75); en la direccion del gradiente si (<= 2.2e-8). (c) mal planteada y falsa: comparaba un recuento por incognita con uno por direccion; a lo largo de una direccion se cruzan 1-3 ramas en h = 1e-6 y 16-23 en h = 1e-5, con 3 a 9 millones de indicadores | `results/gradcheck_long.json` | Ninguno en el codigo; la cota de las direcciones aleatorias sigue siendo 1e-5 (peor valor medido 2.2e-6). Otro dato contra lo previsto en el plan: a T = 0.75 el estado ya no es suave (el salto maximo entre celdas se divide por 1.4 al doblar la malla, no por 2), asi que ese caso queda como "con frente", no como verificacion en regimen suave |
+| 2026-12-03 | Texto del notebook "el gradiente solo cumple 1e-6 si el limitador es suave" y su revision | La frase original de Claude; la revision la dio por falsa ("van Leer da 2.0e-9 y minmod 2.1e-8 en el estado suave") | Las dos cosas se apoyaban en cifras con el mejor h de una derivada direccional. Con el gradiente completo y h fijados (tabla de `gradcheck_limiters.json`) la frase no es falsa sino imprecisa: en el estado suave los tres limitadores coinciden con diferencias finitas en h = 1e-7 (8.5e-8 a 8.9e-8), pero solo van Albada cumple en toda la ventana (van Leer falla en h = 1e-6, minmod en 1e-6 y 3.16e-7); en reposo van Leer y minmod no convergen a ningun h | Al medir el punto 1.6 | El texto se reescribira en la fase 5 con esa tabla |
+| 2026-12-03 | Van Albada en reposo no cumple en h = 1e-6 (1.62e-6): hipotesis de la revision y prediccion de Claude antes de medir | Hipotesis: no es una rama sino truncamiento O(h^2) con constante grande por eps (derivadas terceras ~ 1 / eps). Prediccion: pendiente 2.0 +- 0.1 entre h = 1e-6 y 1e-5, aplanandose hacia 1e-4; error proporcional a 1 / eps (x100 al dividir eps por 100); error no concentrado | Confirmada casi entera. Pendientes con eps = 1e-8: 2.00, 2.00, 1.97 entre 3.16e-7 y 1e-5, y 1.77 entre 3.16e-5 y 1e-4. Error no concentrado (las 20 peores incognitas llevan el 27-46 %). Desviacion: al dividir eps por 100 el error se multiplica por 79-89, no por 100 (no se ha medido por que) | `results/gradcheck_eps.json` (eps = 1e-6, 1e-8, 1e-10; h de 1e-4 a 1e-7) | Ninguno: eps no se cambia. Consecuencia para el informe: eps es un compromiso (cuanto menor, mas se parece a un limitador con pico y mayor es el error de las diferencias finitas a h dado) |
+| 2026-12-03 | Prueba de mutacion de HLLC: prediccion antes de medir | Prediccion de Claude: "las cuatro mutaciones hacen fallar Sod; al menos una (min -> max en SL) no hace fallar ningun otro test" | Las dos partes fallan. Quitar el termino p/q de la energia del estado estrella NO hace fallar Sod: con el mismo error en JAX y en NumPy solo fallaba un test, y de rebote (`test_split_xy_asymmetry_is_truncation_error`). Y min -> max si hace fallar otro test (`test_hllc_mirror_symmetry`). Hueco real de la bateria: un error en el flujo de energia pasaba Sod, la convergencia y la conservacion | `tools/mutate_hllc.py` (4 mutaciones x 2 alcances, 27 tests de fisica) | Tests directos del flujo contra valores externos al codigo: contacto aislado (valor analitico exacto) y un caso calculado a mano en el docstring. El caso a mano detecta las cuatro mutaciones en los dos alcances |
+| 2026-12-03 | Problema 123 de Toro con van Albada: prediccion antes de medir | Prediccion de Claude: "van Albada da presion negativa o NaN, porque no es TVD y el problema roza el vacio" | Falsa: ni densidad ni presion no positivas ni NaN en ningun paso, con los tres limitadores, 100, 200 y 400 celdas, CFL 0.1, 0.2 y 0.4, split y unsplit (18 ejecuciones). Minimos con 400 celdas: densidad 1.86e-2 (van Albada), 2.03e-2 (van Leer), 1.82e-2 (minmod); presion 3.6e-3, 3.3e-3, 3.9e-3. Exacto: rho* = 2.19e-2, p* = 1.89e-3 | `results/toro123.json` | Ninguno. El esquema sigue sin garantia de positividad (no hay ningun limitador de positividad en el codigo): lo medido es que este caso no la rompe, no que no pueda romperse |
+| 2026-12-03 | Paso 3 (revisado): tamano del tramo del checkpointing, detectado en la revision | `split_steps` usaba tramos de sqrt(nsteps) pasos | El optimo sqrt(nsteps) supone que guardar un estado cuesta lo mismo que guardar los intermedios de un paso. Medido: un estado son 0.125 MB y los intermedios de un paso 19.6 MB (585 arrays, 157 estados, contados con `jax.vjp`). El optimo es sqrt(nsteps / 157): con 2048 pasos se guardaba 5.3 veces mas memoria de la necesaria (893 MB frente a 167 MB) | Cuenta de la revision; confirmada con `results/cost_segment.json` (14 medidas, un proceso cada una) | Tramo por defecto sqrt(nsteps / 157) (`STEP_STORAGE_IN_STATES`); `n_inner` configurable; el gradiente es identico con todos los tramos (test parametrizado). El criterio de `test_split_steps_adds_up` cambia: del antiguo "n_outer + n_inner <= 2 sqrt(nsteps) + 2" (que codificaba el supuesto erroneo) a "a menos de un 10 % del minimo del modelo de memoria" |
+| 2026-12-03 | Prediccion antes de medir el tramo optimo | Prediccion de Claude: memoria anadida de 100 a 250 MB con 2048 pasos; tiempo entre un 5 % y un 30 % MAYOR por las entradas y salidas de `jax.checkpoint` | Memoria: cumplida (167 MB; la estimacion de la revision era 145 MB). Tiempo: falsa. No empeora en ninguna de las 14 medidas: 17.50 s frente a 17.59 s (2048 pasos), 8.70 s frente a 9.96 s (1024) y 1.40 s frente a 2.30 s (256, tramo de 1 paso) | `results/cost_segment.json`; las tres repeticiones de cada medida no se solapan en 256 y 1024 pasos | Ninguno. No se ha medido por que el tramo de 1 paso es un 39 % mas rapido con 256 pasos |
+| 2026-12-03 | Problema B: "esta mal condicionado, por eso el campo no se recupera" (conclusion del paso 4), puesto en duda en la revision | Claude atribuyo al mal condicionamiento del hessiano (6.4e5) que el error de la densidad se quedara en 2.3e-3, y concluyo que "sin regularizacion las escalas de malla no se pueden reconstruir" | Falso tal como estaba escrito: el hessiano no es singular y no hay ruido. Con L-BFGS, misma partida y sin regularizar, el error L2 baja a 3.1e-5 en 1000 iteraciones y a 3.5e-7 en 3000 (perdida 8.2e-13 y 5.4e-17), y sigue bajando. El resultado con Adam mezclaba optimizador y condicionamiento; el mal condicionamiento hace lenta la convergencia, no la impide | `results/opt_lbfgs.json` (parte `opt_lbfgs`, 335 s); test `test_b_lbfgs_recovers_the_field` a 16 x 16 (error 1.2e-9 en 200 iteraciones) | `solve_b_lbfgs` en `optimize.py`. La conclusion del notebook se reescribira: el campo es recuperable en este experimento gemelo sin ruido; con Adam y 1000 iteraciones no se llega. Prediccion previa de Claude (error < 1e-5 y perdida < 1e-12 en 1000 iteraciones): la perdida si (8.2e-13), el error no (3.1e-5) |
+| 2026-12-03 | Problema B: por que el modelo cuadratico del hessiano predice 12 veces mas perdida que la real | Claude lo atribuyo a que "el error no es pequeno frente a la escala sqrt(eps) = 1e-4 del limitador", sin medirlo; la revision propuso otra causa (las pendientes por celda del campo, ~0.04) | Las dos explicaciones son falsas. Medido: L(q* + s e) / (0.5 s^2 e^T H e) vale 0.993, 0.937, 0.859, 0.664, 0.349 y 0.081 para s = 1e-3, 1e-2, 3e-2, 0.1, 0.3 y 1: se separa mas de un 10 % entre amplitudes maximas de 1.5e-4 y 4.6e-4, mucho antes que la pendiente por celda (mediana 0.014). Y la curva NO depende de eps: con eps = 1e-6 y 1e-10 sale igual hasta el tercer decimal (0.948 y 0.938 en s = 1e-2; 0.081 en s = 1) | `results/opt_hessian.json`, bloque `quadratic_scan` | Explicacion de sqrt(eps) retirada. Lo que si se ha medido es un efecto de seleccion: con los mismos coeficientes en los autovectores del hessiano y signos al azar (3 sorteos) el cociente en s = 1 es 1.81-1.86, no 0.08, y no pasa del 10 % hasta s = 0.3. La direccion en la que acaba Adam es justo una en la que la no linealidad baja la perdida. Que produce la no linealidad a amplitudes de 1e-4 NO esta medido |
+| 2026-12-03 | Medir el coste real de L-BFGS frente a Adam | Claude anadio a `run_all.py` un `assert` que exigia que las 1000 primeras iteraciones de la ejecucion de 3000 fueran identicas bit a bit a las de la ejecucion de 1000 | Supuesto falso y sin comprobar: son dos programas compilados distintos y difieren en 1.5e-10 relativo. El `assert` salto al final de un calculo de 11 minutos, que hubo que repetir | `AssertionError` al terminar la parte `opt_lbfgs` | Se guarda la diferencia en lugar de exigir igualdad (`short_vs_long_run_max_rel_diff`) |
+| 2026-12-03 | Limitacion "la perdida sin ponderar la domina la energia" (propuesta en la revision) | Se iba a escribir tal cual en el notebook | Falsa: la domina la densidad. Fraccion de la perdida por variable (rho, rho u, rho v, E): 83.8 %, 9.1 %, 4.2 %, 2.9 % en la partida de B y 65.8 %, 12.5 %, 7.4 %, 14.3 % al final de Adam | `results/opt_hessian.json`, bloque `loss_fraction_by_variable` | La limitacion se escribe con el reparto medido |
+| 2026-12-04 | Fase 6.0: borrar `tests/test_grad_smoke.py` (deriva con van Leer en reposo) | Claude recomendo conservarlo y corregir solo el docstring, y llego a editarlo | Recomendacion contraria a lo decidido: el test se borra. Lo unico que comprobaba (gradiente finito con van Leer en reposo) no es una verificacion del gradiente | Revision de la respuesta antes del commit | Edicion deshecha y fichero borrado (commit `94c1177`). Queda sin vigilar que `jax.grad` no de NaN con van Leer en reposo |
+| 2026-12-04 | Fase 6.2: lanzar `python run_all.py` entero (57 min) | Claude lo lanzo como tarea en segundo plano de la sesion | El calculo murio a los 13 minutos, en la parte `cost`, al cortarse la sesion (suspension del equipo o reinicio del editor: no se comprobo cual); hubo que repetirlo entero. No quedo ningun resultado a medias (`cost.json` solo se escribe al final de la parte) | El log se cortaba en la medida 10 de 18 y el proceso ya no existia | Calculos largos con `systemd-inhibit` y `nohup`, salida a un fichero con marca de tiempo por linea, y `run_all.py` escribe el tiempo de cada parte |
+| 2026-12-05 | Fase 6.2: `run_all.py cost_segment` tras cambiar el tramo por defecto del checkpointing | `COST_SEGMENTS` pedia el tramo antiguo con `None` ("el tramo por defecto"), y el commit que cambio el valor por defecto (`9908786`) no toco esa lista | Al regenerar, `cost_segment.json` perdio las tres medidas del tramo antiguo (16, 32 y 45 pasos; los 893 MB que citan `CLAUDE.md` y este log) y midio dos veces el tramo nuevo | Leyendo el codigo de la parte mientras se ejecutaba, y confirmado con el fichero regenerado | Tramos antiguos escritos de forma explicita y parte repetida: 895 MB frente a 149 MB con 2048 pasos |
+| 2026-12-05 | Fase 6.4: avisar cuando acabaran las dos ejecuciones del notebook | Claude escribio "los dos notebooks han terminado" | Falso: esperaba a un proceso auxiliar que ya habia salido, no al trabajo real, que llevaba un minuto en marcha. La comprobacion siguiente (ficheros de salida inexistentes) parecia un fallo del notebook y no lo era | Los ficheros de salida no existian y el proceso seguia vivo | Aviso corregido en el momento; la espera se hace sobre el identificador del proceso que ejecuta el trabajo |
+| 2026-12-05 | Fase 6.4: reejecutar el notebook y comparar sus salidas con las guardadas | En la fase 5 se cambiaron el codigo y los textos del notebook, pero se guardo sin reejecutar | Las salidas guardadas eran anteriores a los cambios: todavia imprimian "mejor error relativo" y "REQUISITO (< 1e-6): CUMPLIDO" a secas, justo lo que los textos nuevos decian que ya no se hacia, y la tabla del checkpointing era la del tramo antiguo | Comparando la salida de texto de cada celda con la guardada: cambian 10 de 23 | Notebook guardado ejecutado (202 s, sin errores) despues de actualizar los textos |
+| 2026-12-05 | Notebook, problema A: "`vmap` no acelera apenas (465 s las 8 juntas frente a 74 s una sola)" | Cifras del 2026-12-02 que no estaban guardadas en ningun fichero de `results/` | Ya no valen: en la ejecucion completa la parte `opt_params` entera (dos optimizaciones individuales y el lote de 8) tardo 455 s, menos que el lote solo segun el texto | Al cuadrar el tiempo por parte de `run_all.py` con las cifras del notebook | `opt_params.json` y `opt_multistart.json` guardan el tiempo; medido: 269 s el lote y 72 s una sola (2.1 veces menos que 8 seguidas). Texto del notebook corregido |
+| 2026-12-05 | Fase 6.5: numeros del notebook frente a la ejecucion completa | La celda de coste y la conclusion 3 daban la memoria con checkpointing como "crece como la raiz (exponente 0.47), de 131 a 894 MB" | Eran medidas del tramo antiguo. Con el tramo sqrt(nsteps / 157): 35-153 MB y exponente ajustado 0.37; hasta 256 pasos el tramo es de 1 paso y la memoria casi no crece, asi que en el intervalo medido no se ve el crecimiento como la raiz | `results/cost.json` regenerado | Textos del notebook con los numeros nuevos; la recta de referencia "raiz de n" de `cost.png` no se ha tocado |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -36,15 +66,148 @@
   baja al refinar. `sod.png`, `convergence.*` y `pulse.png` regenerados con
   split (orden van Leer: 1.46, 1.78, 1.91).
 
-### Gradiente AD frente a diferencias finitas (`results/gradcheck.txt`, n=16, t=0.1)
-- Requisito (< 1e-6), gradiente completo, estado suave + van Albada:
-  error relativo 8.50e-08 (split) y 5.21e-09 (unsplit).
-- Derivada direccional (semilla 0, split), mejor error al variar h:
+### Gradiente AD frente a diferencias finitas (`results/gradcheck.json`, n=16, t=0.1)
+Rehecho el 2026-12-03: ya no se cita ningun "mejor error". Estado suave, van
+Albada, gradiente completo (1024 componentes), error ||g_AD - g_DF|| / ||g_AD||:
+
+| h | split | unsplit | Incognitas con error propio < 1e-6 (split) | Mediana por componente (split) | Direccion del gradiente (split) |
+|---|---|---|---|---|---|
+| 1e-5 | 2.49e-6 | 2.20e-6 | 950 de 1024 | 7.7e-9 | 2.5e-11 |
+| 6.06e-6 = eps^(1/3) | 2.02e-6 | 1.89e-6 | 979 | 4.3e-9 | 1.7e-11 |
+| 3.16e-6 | 1.50e-6 | 1.12e-6 | 995 | 4.4e-9 | 1.1e-10 |
+| 1e-6 (requisito) | 4.39e-7 | 5.21e-9 | 1001 | 1.2e-8 | 7.3e-11 |
+| 3.16e-7 (requisito) | 5.85e-8 | 1.70e-8 | 988 | 3.1e-8 | 1.7e-9 |
+| 1e-7 (requisito) | 8.50e-8 | 5.43e-8 | 936 | 1.1e-7 | 3.8e-12 |
+| 3.16e-8 | 2.69e-7 | 1.69e-7 | 780 | 3.5e-7 | 4.2e-10 |
+| 1.49e-8 = sqrt(eps) | 5.72e-7 | 3.71e-7 | 602 | 7.3e-7 | 2.7e-10 |
+| 1e-8 | 8.24e-7 | 5.30e-7 | 504 | 1.1e-6 | 3.3e-8 |
+| 3.16e-9 | 2.61e-6 | 1.65e-6 | 203 | 3.3e-6 | 1.2e-7 |
+
+- Requisito (< 1e-6) en h = 1e-6, 3.16e-7 y 1e-7: se cumple en los tres con los
+  dos esquemas; peor valor 4.39e-7 (split, h = 1e-6), margen 2.3. En
+  h = eps^(1/3), el criterio fijado de antemano, NO se cumple (2.02e-6 y 1.89e-6).
+  Los h del requisito se eligieron despues de ver esta tabla.
+- Por que: cambios de rama del min/max de las velocidades de Davis en HLLC
+  (`dcfd.branches`). Rama mas cercana a 7.7e-8 (split) y 1.01e-6 (unsplit).
+  Incognitas con una rama a menos de h (split): 118, 80, 47, 18, 7, 2 y 0 para
+  h = 1e-5, eps^(1/3), 3.16e-6, 1e-6, 3.16e-7, 1e-7 y 3.16e-8; (unsplit): 84,
+  47, 21 y 0 desde h = 1e-6. Tipo de la rama mas cercana (split): min de SL en
+  587 incognitas, max de SR en 422, where del contacto en 15; los where de SL y
+  SR, nunca. Por debajo de ~1e-7 el error crece como 1 / h (redondeo).
+- Las 5 peores incognitas en h = eps^(1/3) (split) cruzan todas el min de SL:
+  rho[5,12] a 7.2e-7 (paso 9 de 20), rho[5,13] a 1.06e-6 (paso 9), rho[5,11] a
+  1.50e-6 (paso 9), rho v[0,10] a 1.88e-6 (paso 1) y rho[9,11] a 4.6e-6 (paso 20).
+- Modo inverso frente a modo directo (`jax.jvp`): coinciden a mejor que 1e-10
+  (test `test_reverse_mode_equals_forward_mode`).
+- Derivada direccional (direccion aleatoria, semilla 0, split), error en los
+  tres h del requisito (1e-6, 3.16e-7, 1e-7):
 
 | Estado | van Albada | van Leer | minmod |
 |---|---|---|---|
-| suave | 4.84e-11 | 1.98e-09 | 2.11e-08 |
-| gas en reposo + pulso | 1.61e-09 | 9.24e-03 | 1.64e-03 |
+| suave | 4.4e-9, 1.8e-8, 4.4e-9 | 2.0e-9, 9.5e-9, 3.3e-8 | 2.1e-8, 3.4e-8, 6.0e-8 |
+| gas en reposo + pulso | 1.6e-9, 9.8e-9, 3.6e-8 | 4.4e-2, 2.3e-2, 9.2e-3 | 3.3e-3, 1.6e-3, 9.6e-3 |
+
+### Gradiente completo con los tres limitadores (`results/gradcheck_limiters.json`)
+Split, n=16, t=0.1. Error ||g_AD - g_DF|| / ||g_AD|| en h = 1e-6, 3.16e-7 y
+1e-7 (los del requisito) y en eps^(1/3). Solo medida, sin cotas en los tests.
+
+| Estado | Limitador | h = 1e-6 | h = 3.16e-7 | h = 1e-7 | eps^(1/3) | < 1e-6 en los tres |
+|---|---|---|---|---|---|---|
+| suave | van Albada | 4.39e-7 | 5.85e-8 | 8.50e-8 | 2.02e-6 | si |
+| suave | van Leer | 4.25e-5 | 6.77e-8 | 8.45e-8 | 2.31e-4 | no (falla en 1e-6) |
+| suave | minmod | 2.74e-5 | 6.90e-6 | 8.90e-8 | 1.89e-4 | no (falla en 1e-6 y 3.16e-7) |
+| reposo + pulso | van Albada | 1.62e-6 | 1.71e-7 | 1.75e-7 | 5.93e-5 | no (falla en 1e-6) |
+| reposo + pulso | van Leer | 2.13e-1 | 1.94e-1 | 1.74e-1 | 2.47e-1 | no |
+| reposo + pulso | minmod | 7.66e-2 | 6.95e-2 | 6.34e-2 | 9.06e-2 | no |
+
+- Estado suave: en h = 1e-7 los tres limitadores dan lo mismo (8.5e-8 a
+  8.9e-8). Con van Leer y minmod el error crece mucho antes al aumentar h (dos
+  ordenes mas que van Albada en h = 1e-6). En h = 1e-6 la mediana por
+  componente es la misma con los tres (1.1e-8 a 1.2e-8) y las 20 peores
+  incognitas llevan el 100 % del error al cuadrado.
+- Gas en reposo: van Leer y minmod no bajan de 6e-2 en ningun h, y el fallo es
+  general (solo el 4 % y el 2 % de las incognitas tienen error propio < 1e-6).
+  Van Albada cumple en dos de los tres h.
+
+### Van Albada en reposo frente a eps (`results/gradcheck_eps.json`)
+Gradiente completo, gas en reposo + pulso, split, n=16. Error en funcion de h:
+
+| h | eps = 1e-6 | eps = 1e-8 (el del codigo) | eps = 1e-10 |
+|---|---|---|---|
+| 1e-4 | 1.80e-4 | 1.20e-2 | 7.28e-2 |
+| 3.16e-5 | 1.82e-5 | 1.56e-3 | 3.89e-2 |
+| 1e-5 | 1.95e-6 | 1.61e-4 | 1.07e-2 |
+| 3.16e-6 | 2.05e-7 | 1.62e-5 | 1.39e-3 |
+| 1e-6 | 3.39e-8 | 1.62e-6 | 1.44e-4 |
+| 3.16e-7 | 5.72e-8 | 1.71e-7 | 1.44e-5 |
+| 1e-7 | 1.84e-7 | 1.75e-7 | 1.46e-6 |
+
+- Donde no manda el redondeo, la pendiente en log-log es 2 (1.94-2.00) hasta
+  h ~ sqrt(eps) / 10 y se aplana por encima (1.77 con eps = 1e-8 entre 3.16e-5
+  y 1e-4; 0.55 con eps = 1e-10).
+- A h fijo, dividir eps por 100 multiplica el error por 79-89 (casi 1 / eps).
+- No es un cambio de rama: es truncamiento de la diferencia centrada, con una
+  derivada tercera del limitador del orden de 1 / eps cerca de pendientes nulas.
+  Con eps = 1e-10 el gradiente en reposo no cumpliria 1e-6 en ningun h medido.
+
+### Caso largo (`results/gradcheck_long.json`, 32 x 32, van Albada, split)
+Estado suave con tres tiempos finales. "Cociente" es el del salto maximo entre
+celdas vecinas al pasar de 32 a 64 celdas: 2 si el campo esta resuelto, hacia
+1 si se ha formado un frente. Error de la derivada direccional en h = 1e-5,
+3.16e-6, 1e-6, 3.16e-7 y 1e-7; entre parentesis, ramas de HLLC cruzadas.
+
+| T | Pasos | Cociente rho / p | Direccion del gradiente | Direccion aleatoria (semilla 0) |
+|---|---|---|---|---|
+| 0.25 | 96 | 1.97 / 1.87 | 3.8e-11 (3), 4.1e-10 (1), 5.8e-10 (1), 2.7e-9 (1), 3.0e-9 (1) | 8.5e-8 (23), 4.3e-8 (4), 6.7e-8 (2), 1.6e-7 (1), 1.5e-6 (1) |
+| 0.50 | 191 | 1.96 / 1.63 | 2.1e-10 (7), 4.9e-11 (3), 4.9e-10 (1), 2.0e-9 (0), 2.2e-8 (0) | 2.3e-8 (21), 2.0e-8 (5), 6.9e-8 (2), 8.7e-8 (1), 8.2e-8 (1) |
+| 0.75 | 287 | 1.40 / 1.38 | 7.6e-10 (13), 2.7e-10 (4), 6.1e-10 (2), 7.5e-9 (0), 9.7e-9 (0) | 3.0e-8 (16), 2.8e-7 (5), 3.9e-7 (3), 2.2e-6 (1), 7.4e-7 (0) |
+
+- El gradiente con checkpointing es identico bit a bit al normal en los tres
+  casos (diferencia maxima 0), y por tanto los errores son los mismos.
+  [2026-12-05: con el tramo sqrt(nsteps / 157) ya no es identico bit a bit:
+  diferencia maxima 1.1e-15 a 3.6e-15; ver "Ejecucion completa".]
+- Direccion del gradiente: < 1e-6 en todo el intervalo en los tres casos (peor
+  valor 2.2e-8). Direccion aleatoria: < 1e-5 en todo el intervalo (peor valor
+  2.2e-6); no cumple 1e-6 en dos de los quince puntos.
+- T = 0.75 (el previsto) ya no es suave: cociente 1.4. T = 0.25 esta resuelto;
+  en T = 0.5 la presion empieza a empinarse (1.63). CFL final 0.29-0.30.
+- Con 3.0, 6.1 y 9.1 millones de indicadores, una diferencia finita a lo largo
+  de una direccion cruza muy pocas ramas: 0-3 en h <= 1e-6.
+
+### Prueba de mutacion de HLLC (`tools/mutate_hllc.py`, 2026-12-03)
+Tests que fallan de los 27 de `test_euler.py`, `test_solver.py` y
+`test_task9_solver.py`, ANTES de anadir los tests directos del flujo:
+
+| Mutacion | Solo en JAX | En JAX y en NumPy (mismo error) |
+|---|---|---|
+| M1 signo de (pR - pL) en S* | 19 | 13 (Sod, conservacion, orden, simetria) |
+| M2 min -> max en SL | 9 | 2 (simetria especular de HLLC y Sod) |
+| M3 sin el termino p/q en la energia estrella | 8 (ninguno es Sod) | 1 (asimetria x-y del esquema split) |
+| M4 FsL y FsR intercambiados | 15 | 9 |
+
+- Ninguna mutacion sobrevive, pero M3 con el mismo error en los dos solvers
+  solo la detectaba un test indirecto, y Sod la dejaba pasar.
+- Con el error solo en JAX, quien lo detecta casi siempre es JAX = NumPy (6 o 7
+  de los fallos): ese test detecta diferencias entre las dos versiones, no
+  errores de fisica comunes a ambas.
+- Despues de anadir `test_hllc_hand_computed_case` y
+  `test_hllc_isolated_contact_is_exact`: el caso a mano falla con las cuatro
+  mutaciones en los dos alcances; el contacto aislado solo con M4 (en un
+  contacto los terminos de M1 y M3 valen cero).
+
+### Positividad y CFL (`results/toro123.json`, `results/cfl_history.json`, 2026-12-03)
+- Problema 123 de Toro (izquierda (1, -2, 0.4), derecha (1, 2, 0.4), t = 0.15):
+  ningun valor no fisico en 18 ejecuciones (tabla en la entrada del registro).
+  Error L1 de la densidad con 100, 200 y 400 celdas: van Albada 9.4e-3, 5.3e-3,
+  2.8e-3; van Leer 6.8e-3, 3.9e-3, 2.0e-3; minmod 1.35e-2, 8.1e-3, 4.5e-3. La
+  densidad minima numerica con 400 celdas queda por DEBAJO de la exacta
+  (1.86e-2 frente a 2.19e-2 con van Albada).
+- CFL maximo sobre toda la simulacion en cada iteracion de Adam (paso de tiempo
+  fijo, calculado con el objetivo para CFL 0.3; configuracion completa):
+  problema A (400 iteraciones): 0.282 en la partida, maximo 0.306 (iteracion
+  61), 0.304 al final y en el objetivo. Problema B (1000 iteraciones): 0.282 en
+  la partida, maximo 0.301 (iteracion 31), 0.299 al final. Prediccion previa
+  (no pasa de 0.35): cumplida.
 
 ### Coste del gradiente (`results/cost.json`, n=64, van Albada, split)
 Medida corregida (VmHWM, 2026-12-02 por la noche, equipo enchufado). La tabla
@@ -86,11 +249,46 @@ residente durante una llamada ya compilada.
 - Con bateria: tiempos del gradiente hasta un 60 % mayores y dispersos; la
   simulacion directa apenas cambiaba.
 
+### Tramo del checkpointing (`results/cost_segment.json`, n=64, 2026-12-03, enchufado)
+Gradiente con checkpointing; memoria anadida por una llamada ya compilada y
+tiempo (mediana de 3). "Modelo" = 0.125 MB x tramos + 19.6 MB x pasos por tramo.
+
+| Pasos | Pasos por tramo | Tramos | Anadida (MB) | Modelo (MB) | Tiempo (s) |
+|---|---|---|---|---|---|
+| 256 | 1 (optimo) | 256 | 53 | 52 | 1.40 |
+| 256 | 2 | 128 | 79 | 55 | 2.23 |
+| 256 | 4 | 64 | 97 | 86 | 2.11 |
+| 256 | 8 | 32 | 173 | 161 | 2.26 |
+| 256 | 16 (anterior) | 16 | 329 | 316 | 2.30 |
+| 1024 | 2 | 512 | 113 | 103 | 8.88 |
+| 1024 | 3 (optimo) | 341 + 1 | 116 | 101 | 8.70 |
+| 1024 | 8 | 128 | 185 | 173 | 8.93 |
+| 1024 | 16 | 64 | 330 | 322 | 8.86 |
+| 1024 | 32 (anterior) | 32 | 638 | 631 | 9.96 |
+| 2048 | 2 | 1024 | 181 | 167 | 18.00 |
+| 2048 | 4 (optimo) | 512 | 167 | 142 | 17.50 |
+| 2048 | 8 | 256 | 200 | 189 | 17.48 |
+| 2048 | 16 | 128 | 335 | 330 | 17.67 |
+| 2048 | 45 (anterior) | 45 + 23 | 893 | 888 | 17.59 |
+
+- El modelo se cumple con un resto fijo de 2 a 24 MB (mediana 12 MB), que es
+  el minimo de memoria que la formula no cuenta.
+- Con el tramo optimo la memoria anadida baja 6.2, 5.5 y 5.3 veces (256, 1024
+  y 2048 pasos) y el pico total del proceso con 2048 pasos pasa de 1668 a 724 MB.
+- El tiempo no empeora en ninguna medida.
+- Un paso guarda 585 arrays = 157 estados (19.6 MB): 372 son campos por cara
+  de 65 x 64 (62 por cada una de las 6 evaluaciones de `rhs_x` del paso). El
+  21 % son duplicados exactos (124 estados sin ellos). Las salidas de las 1058
+  operaciones del paso directo suman 534 estados: el modo inverso guarda el 29 %.
+- `results/cost.json` y las cifras de checkpointing de mas arriba son del
+  tramo anterior; se regeneran en la ejecucion completa.
+  [2026-12-05: regenerados; tablas nuevas en "Ejecucion completa".]
+
 ### Paso 4, problema A (`results/opt_params.json`, `results/opt_multistart.json`)
 Malla 32 x 32, T = 0.2 (62 pasos, CFL final 0.28), split, Adam lr = 0.02, 400 iteraciones.
 - Gradiente (4 componentes) frente a diferencias finitas centradas en la
   partida: 6.9e-10 (van Albada), 7.9e-10 (van Leer). Requisito < 1e-6.
-- Partida del enunciado, van Albada: perdida 1 -> 2.8e-19; los 4 parametros a
+- Partida nominal (valores elegidos para este trabajo, no del enunciado), van Albada: perdida 1 -> 2.8e-19; los 4 parametros a
   menos del 1 % desde la iteracion 81; error escalado final 8.1e-11.
 - Lo mismo con van Leer: perdida 1 -> 9.4e-19; 1 % desde la iteracion 80;
   error final 6.1e-10. No se aprecia diferencia de convergencia.
@@ -118,15 +316,66 @@ Sin checkpointing (39 pasos no lo justifican).
 - Principal: la perdida baja 6.6 ordenes de magnitud y el error de la densidad
   42 veces. El 99.5 % de la energia del error final esta en longitudes de onda
   <= 4 celdas; el error inicial estaba entero en la escala del dominio.
-- Hessiano en la solucion: autovalores entre 2.8e-7 y 0.18 (condicion 6.4e5);
-  los 73 autovalores por debajo de 1e-4 contienen el 91.5 % del error final
-  (97.7 % en la ejecucion de paso constante).
-- El modelo cuadratico predice una perdida de 3.0e-6 para el error final; la
-  real es 2.4e-7 (12 veces menos): el error no es pequeno frente a la escala
-  sqrt(eps) = 1e-4 del limitador, asi que la aproximacion cuadratica es solo
-  orientativa.
+- Hessiano en la solucion, H = 2 J^T J / norma (`results/opt_hessian.json`;
+  corregido el 2026-12-03, antes se daba J^T J / norma): autovalores entre
+  5.7e-7 y 0.37 (condicion 6.4e5, no cambia). Error final de la ejecucion
+  principal en las direcciones de autovalor pequeno (umbral relativo a
+  lambda_max; el principal, 1e-3, fijado antes de ver el resultado):
+
+| Umbral | Autovalores por debajo (de 1024) | Fraccion del error final |
+|---|---|---|
+| 1e-2 lambda_max | 229 | 99.0 % |
+| 1e-3 lambda_max | 93 | 94.6 % |
+| 1e-4 lambda_max | 30 | 53.8 % |
+
+  Con el criterio anterior (absoluto, 1e-4 sobre J^T J / norma) eran 73
+  autovalores y el 91.5 % (97.7 % en la ejecucion de paso constante).
+- El modelo cuadratico, (1/2) e^T H e, predice una perdida de 3.0e-6 para el
+  error final; la real es 2.4e-7 (12 veces menos). La explicacion que se daba
+  aqui (escala sqrt(eps) del limitador) se ha retirado: medido el 2026-12-03,
+  no depende de eps (ver la entrada del registro y `quadratic_scan`).
+- No hecho: la comparacion del condicionamiento entre mallas (16, 24, 32 y 48
+  en las mismas condiciones). La frase "el mal condicionamiento se agrava al
+  refinar" comparaba 16 x 16 y 32 x 32 con distinto tiempo final y no tiene
+  respaldo; se quita del notebook.
 - Tests rapidos a 16 x 16, 200 iteraciones: pasan con las cotas fijadas antes
   del cambio de paso (no se han tocado).
+
+### Problema B con L-BFGS (`results/opt_lbfgs.json`, 2026-12-03)
+Misma malla, partida y perdida que la ejecucion principal (sin regularizar);
+`optax.lbfgs` con memoria 10 y busqueda lineal. 3000 iteraciones en 335 s.
+
+| Iteracion | Perdida | Error L2 de rho0 | Error maximo |
+|---|---|---|---|
+| 100 | 1.6e-7 | 2.1e-3 | 2.0e-2 |
+| 300 | 1.1e-9 | 5.2e-4 | 6.7e-3 |
+| 1000 | 8.2e-13 | 3.1e-5 | 2.6e-4 |
+| 2000 | 5.5e-15 | 3.6e-6 | 3.9e-5 |
+| 3000 | 5.4e-17 | 3.5e-7 | 3.8e-6 |
+| Adam, 1000 (coseno) | 2.4e-7 | 2.3e-3 | 1.5e-2 |
+| Adam + suavidad, 1000 | 1.0e-8 | 1.5e-4 | 1.9e-3 |
+
+- La perdida no sube en ninguna iteracion (mayor cociente 0.999).
+- En 1000 iteraciones L-BFGS deja un error 75 veces menor que Adam y 5 veces
+  menor que Adam con regularizacion, sin regularizar.
+- Sigue convergiendo en la iteracion 3000 (el error se divide por ~10 cada
+  1000 iteraciones): no se ha llegado a un suelo.
+- Coste real (la busqueda lineal casi siempre acepta el primer paso: 1.025
+  evaluaciones por iteracion de media, maximo 2):
+
+| Ejecucion | Iteraciones | Evaluaciones de perdida + gradiente | Tiempo total (s) | De ellos, compilar (s) | Error L2 de rho0 |
+|---|---|---|---|---|---|
+| Adam (coseno) | 1000 | 1000 | 108 | 11 | 2.3e-3 |
+| Adam + suavidad 0.1 | 1000 | 1000 | 110 | 11 | 1.5e-4 |
+| L-BFGS | 1000 | 1027 | 122 | 16 | 3.1e-5 |
+| L-BFGS | 3000 | 3076 | 317 | 16 | 3.5e-7 |
+
+  Cada evaluacion es una simulacion directa y una inversa. Todas las
+  ejecuciones hacen ademas una simulacion directa por iteracion solo para
+  registrar la perdida sin regularizar. El numero de evaluaciones de L-BFGS es
+  el contador de pasos de la busqueda lineal de Optax, no un recuento propio.
+  A igual numero de evaluaciones (1000 frente a 1027), L-BFGS tarda un 9 % mas
+  sin contar la compilacion y deja un error 75 veces menor.
 
 ### Coste de un gradiente (`results/opt_cost.json`, malla 32 x 32, mediana de 5)
 | Problema | Incognitas | Pasos | Tiempo (ms) | ms por paso |
@@ -171,3 +420,144 @@ converge igual que van Albada. No cumplida: la del gradiente con van Leer
   identicos a los anteriores) y cost. `opt_params` y `opt_field*` solo se han
   redibujado desde sus JSON. `python run_all.py` entero sigue sin ejecutarse de
   una vez desde que se anadio el paso 4.
+
+## Ejecucion completa (fase 6, 2026-12-04 y 2026-12-05, jax 0.12.1, Python 3.14.4, CPU)
+Todo con el equipo enchufado; los calculos largos, con `systemd-inhibit` y `nohup`.
+
+### Tests
+- 2026-12-04, tras la fase 6.0: `107 passed in 667.64s (0:11:07)`. Son los 104
+  anteriores, menos `test_grad_smoke.py` (borrado), mas 4 de la medida de coste
+  fuera de Linux.
+- Con los 4 tests de `tools/build_notebook.py` (2026-12-05) son 111; el
+  resultado de la pasada completa esta en la seccion del clon limpio.
+
+### `python run_all.py` entero (2026-12-05, codigo `03348bb`)
+3424 s (57 min 4 s), estado de salida 0. Unico aviso: JAX no encuentra una
+jaxlib con CUDA y usa la CPU. Tiempo por parte, en segundos:
+
+| sod | convergence | pulse | gradcheck | gradcheck_limiters | gradcheck_eps | gradcheck_long | cost | cost_segment | opt_params | opt_field | opt_hessian | opt_lbfgs | toro123 | cfl_history |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2 | 46 | 3 | 215 | 187 | 93 | 86 | 267 | 676 | 455 | 451 | 88 | 646 | 13 | 194 |
+
+- Identicos byte a byte a los guardados: `sod.png`, `convergence*`, `pulse.png`,
+  `gradcheck.*`, `gradcheck_limiters.json`, `gradcheck_eps.json`,
+  `opt_field.*`, `opt_hessian.json`, `toro123.json`, `cfl_history.json`.
+- Cambian: `cost.json` y `cost.png` (tramo nuevo del checkpointing, tabla
+  siguiente); `cost_segment.json`; `gradcheck_long.json`; `opt_multistart.json`
+  (redondeo: parametros finales iguales a 6.7e-16, historial a 5.8e-5 relativo
+  en valores de ~1e-9); `opt_params.json` (la tabla de gradiente tiene 13 h en
+  vez de 7; mismos valores); `opt_cost.json` y `opt_lbfgs.json` (solo tiempos).
+- `gradcheck_long.json`: el gradiente con checkpointing ya NO es identico bit a
+  bit al normal. Diferencia maxima relativa a la mayor componente: 1.1e-15,
+  1.9e-15 y 3.6e-15 (T = 0.25, 0.5 y 0.75); el 2026-12-03, con el tramo de
+  sqrt(nsteps) pasos, era 0. Los errores de las tablas cambian en la septima u
+  octava cifra. No se ha medido que el cambio de tramo sea la causa.
+
+### Coste del gradiente con el tramo sqrt(nsteps / 157) (`results/cost.json`, 2026-12-05)
+Sustituye a la tabla del 2026-12-02 (tramo sqrt(nsteps)). Mismas columnas.
+
+| Pasos | Sim. (s) | grad (s) | ckpt (s) | grad/sim | ckpt/sim | Pico sim | Pico grad | Pico ckpt | Anadida grad | Anadida ckpt | Pasos por tramo |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 32 | 0.0249 | 0.273 | 0.160 | 11.0 | 6.4 | 333 | 1130 | 488 | 641 | 35 | 1 |
+| 64 | 0.0497 | 0.548 | 0.320 | 11.0 | 6.5 | 328 | 1764 | 500 | 1270 | 38 | 1 |
+| 128 | 0.0986 | 1.109 | 0.644 | 11.2 | 6.5 | 331 | 3031 | 513 | 2530 | 41 | 1 |
+| 256 | 0.1993 | 2.252 | 1.292 | 11.3 | 6.5 | 336 | 5539 | 528 | 5033 | 50 | 1 |
+| 512 | 0.4056 | -- | 3.882 | -- | 9.6 | 327 | -- | 631 | -- | 81 | 2 |
+| 1024 | 0.8393 | -- | 7.816 | -- | 9.3 | 329 | -- | 739 | -- | 108 | 3 |
+| 2048 | 1.6470 | -- | 15.537 | -- | 9.4 | 335 | -- | 723 | -- | 153 | 4 |
+
+- Memoria antes de compilar: 273-275 MB. Gradiente normal: 19.7-20.0 MB por
+  paso (exponente 0.99), sin cambios.
+- Con checkpointing la memoria anadida va de 35 a 153 MB (antes 131-894):
+  exponente ajustado 0.37 entre 32 y 2048 pasos (antes 0.47). Hasta 256 pasos el
+  tramo es de 1 paso y la memoria casi no crece.
+- Pico total con checkpointing: 488-739 MB (antes 728-1635).
+- Tiempos: gradiente 11.0-11.3 simulaciones; con checkpointing 6.4-6.5 hasta
+  256 pasos y 9.3-9.6 de 512 a 2048. En 32-256 pasos la mediana con
+  checkpointing es un 41-43 % menor que la del gradiente normal y las tres
+  repeticiones de cada uno no se solapan. No se ha medido por que.
+- Todos los tiempos de esta ejecucion son un 5-16 % menores que los del
+  2026-12-02 (simulacion directa incluida: 0.0249 s frente a 0.0295 s con 32
+  pasos); no se ha medido por que.
+
+### Tramo del checkpointing, repetido (`results/cost_segment.json`, 2026-12-05)
+Los tramos antiguos (16, 32 y 45 pasos) se miden ahora de forma explicita (ver
+la entrada del registro). "Modelo" = 0.125 MB x tramos + 19.6 MB x pasos por tramo.
+
+| Pasos | Pasos por tramo | Tramos | Anadida (MB) | Modelo (MB) | Tiempo (s) |
+|---|---|---|---|---|---|
+| 256 | 1 (por defecto) | 256 | 60 | 52 | 1.32 |
+| 256 | 2 | 128 | 63 | 55 | 2.00 |
+| 256 | 4 | 64 | 94 | 86 | 2.08 |
+| 256 | 8 | 32 | 173 | 161 | 2.16 |
+| 256 | 16 (anterior) | 16 | 331 | 316 | 2.23 |
+| 1024 | 2 | 512 | 112 | 103 | 8.28 |
+| 1024 | 3 (por defecto) | 341 + 1 | 112 | 102 | 8.37 |
+| 1024 | 8 | 128 | 187 | 173 | 8.61 |
+| 1024 | 16 | 64 | 330 | 322 | 8.86 |
+| 1024 | 32 (anterior) | 32 | 639 | 631 | 9.06 |
+| 2048 | 2 | 1024 | 187 | 167 | 16.49 |
+| 2048 | 4 (por defecto) | 512 | 149 | 142 | 16.84 |
+| 2048 | 8 | 256 | 198 | 189 | 17.19 |
+| 2048 | 16 | 128 | 338 | 330 | 17.57 |
+| 2048 | 45 (anterior) | 45 + 1 | 895 | 888 | 17.54 |
+
+- La memoria anadida supera al modelo en 7-19 MB (mediana 9 MB).
+- Con el tramo por defecto la memoria anadida baja 5.5, 5.7 y 6.0 veces
+  (256, 1024 y 2048 pasos) frente al tramo anterior: con 2048 pasos, de 895 a
+  149 MB (893 y 167 MB en la medida del 2026-12-03).
+- El tiempo no empeora con el tramo por defecto en ninguno de los tres casos.
+- Esta parte arranco con carga media 1.5 (acababa de terminar el notebook): sus
+  tiempos son un 5-8 % mayores que los de la misma parte en la ejecucion completa.
+
+### Problema A: tiempos (`results/opt_params.json`, `opt_multistart.json`, 2026-12-05)
+- Una optimizacion (400 iteraciones, sin checkpointing): 72 s con van Albada y
+  84 s con van Leer. Las 8 partidas juntas (`vmap`, con checkpointing):
+  269 s. Tiempos de pared con la compilacion incluida.
+- 8 x 72 = 574 s: el lote tarda 2.1 veces menos que 8 ejecuciones seguidas
+  (3.7 veces el coste de una). El 2026-12-02 eran 465 s y 74 s (1.27 veces).
+  El lote usa checkpointing y la individual no: la comparacion no aisla `vmap`,
+  y no se ha medido cuanto de la mejora viene del tramo nuevo.
+- Resultados sin cambios: perdida 2.8e-19 (van Leer 9.4e-19), 1 % desde la
+  iteracion 81 (80), 8 de 8 partidas, peor error escalado final 7.7e-9.
+
+### Problema B: tiempos (`results/opt_lbfgs.json`, `results/opt_cost.json`, 2026-12-05)
+Errores, perdidas y numero de evaluaciones identicos a los del 2026-12-03.
+
+| Ejecucion | Tiempo total (s) | De ellos, compilar (s) | Antes (s) |
+|---|---|---|---|
+| Adam (coseno), 1000 | 103 | 11 | 108 |
+| Adam + suavidad 0.1, 1000 | 102 | 11 | 110 |
+| L-BFGS, 1000 | 110 | 16 | 122 |
+| L-BFGS, 3000 | 300 | 16 | 317 |
+
+- A igual numero de evaluaciones (1000 frente a 1027), L-BFGS tarda un 2 % mas
+  que Adam sin contar la compilacion (un 9 % el 2026-12-03).
+- Un gradiente, 32 x 32 (mediana de 5): problema A 110.4 ms, problema B
+  112.1 ms (39 pasos), A con T = 0.2 177.7 ms (62 pasos). B / A = 1.015.
+
+### Notebook (`notebooks/tarea15.ipynb`, 2026-12-05)
+- `QUICK = True`: `jupyter nbconvert --execute` sin errores en 193 s y, con los
+  textos actualizados, en 202 s (esta es la version guardada).
+- `QUICK = False`: sin errores en 1164 s (19 min 24 s). Mismos numeros que
+  `results/`; coste medido dentro del notebook: gradiente 10.6-11.0
+  simulaciones, con checkpointing 6.2-10.2, memoria anadida 36-167 MB,
+  exponente 0.40.
+
+### Clon limpio (fase 6.6, 2026-12-05)
+`git clone` del repositorio local (commit `ac068f5`, rama `giro-fusion`) en otra
+carpeta, entorno virtual nuevo, sin `PYTHONPATH`, equipo enchufado.
+
+- `pip install -r requirements.txt`: sin errores, 27 s; 272 paquetes instalados
+  (los 9 fijados y sus dependencias), Python 3.14.4. No falto ninguna dependencia.
+- `pytest`: `111 passed in 591.09s (0:09:51)`.
+- `python run_all.py` entero: estado 0, 3456 s (57 min 36 s; 3424 s en el
+  repositorio de trabajo).
+- `git status` al acabar: solo cambian `cost.json`, `cost.png`,
+  `cost_segment.json`, `opt_cost.json`, `opt_lbfgs.json`, `opt_multistart.json`
+  y `opt_params.json`. En esos ficheros solo difieren los campos de tiempo
+  (hasta un 13 %) y de memoria (hasta un 5 %); todos los demas numeros y el
+  resto de `results/` salen identicos byte a byte.
+- Lo que este clon no prueba: otra maquina, otro sistema operativo ni otra
+  version de Python (misma maquina y mismo interprete del sistema; `pip` pudo
+  usar su cache de descargas).

@@ -1,5 +1,5 @@
 # estado limitador h df_centrada error_relativo  (ad en la cabecera de cada bloque)
-# smooth vanalbada ad=7.128199711464e-04 mejor_error=4.84e-11
+# smooth vanalbada ad=7.128199711464e-04
 smooth vanalbada 1.000e-02 7.129814230312e-04 2.265e-04
 smooth vanalbada 3.162e-03 7.128374338787e-04 2.450e-05
 smooth vanalbada 1.000e-03 7.128219118484e-04 2.723e-06
@@ -15,7 +15,7 @@ smooth vanalbada 3.162e-08 7.128197418796e-04 3.216e-07
 smooth vanalbada 1.000e-08 7.128193868500e-04 8.197e-07
 smooth vanalbada 3.162e-09 7.128187818861e-04 1.668e-06
 smooth vanalbada 1.000e-09 7.128308360249e-04 1.524e-05
-# smooth vanleer ad=7.205362891802e-04 mejor_error=1.98e-09
+# smooth vanleer ad=7.205362891802e-04
 smooth vanleer 1.000e-02 7.188952866674e-04 2.277e-03
 smooth vanleer 3.162e-03 7.199824548039e-04 7.686e-04
 smooth vanleer 1.000e-03 7.201772355084e-04 4.983e-04
@@ -31,7 +31,7 @@ smooth vanleer 3.162e-08 7.205364441300e-04 2.150e-07
 smooth vanleer 1.000e-08 7.205373450669e-04 1.465e-06
 smooth vanleer 3.162e-09 7.205398726783e-04 4.973e-06
 smooth vanleer 1.000e-09 7.205338756200e-04 3.350e-06
-# smooth minmod ad=6.840308678327e-04 mejor_error=2.11e-08
+# smooth minmod ad=6.840308678327e-04
 smooth minmod 1.000e-02 6.821466252127e-04 2.755e-03
 smooth minmod 3.162e-03 6.837294867389e-04 4.406e-04
 smooth minmod 1.000e-03 6.842084092464e-04 2.596e-04
@@ -47,7 +47,7 @@ smooth minmod 3.162e-08 6.840310994360e-04 3.386e-07
 smooth minmod 1.000e-08 6.840306099321e-04 3.770e-07
 smooth minmod 3.162e-09 6.840288503083e-04 2.949e-06
 smooth minmod 1.000e-09 6.840448346646e-04 2.042e-05
-# rest vanalbada ad=4.379912425672e-03 mejor_error=1.61e-09
+# rest vanalbada ad=4.379912425672e-03
 rest vanalbada 1.000e-02 4.720793371418e-03 7.783e-02
 rest vanalbada 3.162e-03 4.560312020486e-03 4.119e-02
 rest vanalbada 1.000e-03 4.415299582394e-03 8.079e-03
@@ -63,7 +63,7 @@ rest vanalbada 3.162e-08 4.379910451638e-03 4.507e-07
 rest vanalbada 1.000e-08 4.379913098873e-03 1.537e-07
 rest vanalbada 3.162e-09 4.379949070807e-03 8.367e-06
 rest vanalbada 1.000e-09 4.379968610024e-03 1.283e-05
-# rest vanleer ad=4.753205508221e-03 mejor_error=9.24e-03
+# rest vanleer ad=4.753205508221e-03
 rest vanleer 1.000e-02 4.497157416683e-03 5.387e-02
 rest vanleer 3.162e-03 4.285345581582e-03 9.843e-02
 rest vanleer 1.000e-03 3.976502570224e-03 1.634e-01
@@ -79,7 +79,7 @@ rest vanleer 3.162e-08 4.994202739052e-03 5.070e-02
 rest vanleer 1.000e-08 5.125813662410e-03 7.839e-02
 rest vanleer 3.162e-09 5.224664380430e-03 9.919e-02
 rest vanleer 1.000e-09 5.276168391077e-03 1.100e-01
-# rest minmod ad=4.639543471340e-03 mejor_error=1.64e-03
+# rest minmod ad=4.639543471340e-03
 rest minmod 1.000e-02 4.413322678065e-03 4.876e-02
 rest minmod 3.162e-03 4.301138219645e-03 7.294e-02
 rest minmod 1.000e-03 4.194506717403e-03 9.592e-02
@@ -95,5 +95,25 @@ rest minmod 3.162e-08 4.718467144680e-03 1.701e-02
 rest minmod 1.000e-08 4.729500124867e-03 1.939e-02
 rest minmod 3.162e-09 4.736500540792e-03 2.090e-02
 rest minmod 1.000e-09 4.738459624676e-03 2.132e-02
-# gradiente_completo smooth vanalbada split norma=2.498591e-02 error_relativo=8.50e-08
-# gradiente_completo smooth vanalbada unsplit norma=2.497839e-02 error_relativo=5.21e-09
+# gradiente_completo smooth vanalbada split norma=2.498591e-02  columnas: h error mediana_por_componente fraccion_componentes_ok top20
+completo split 1.000e-05 2.489e-06 7.669e-09 0.9277 0.9561
+completo split 6.055e-06 2.020e-06 4.323e-09 0.9561 0.9878
+completo split 3.162e-06 1.502e-06 4.390e-09 0.9717 0.9993
+completo split 1.000e-06 4.393e-07 1.153e-08 0.9775 0.9996
+completo split 3.162e-07 5.850e-08 3.144e-08 0.9648 0.8057
+completo split 1.000e-07 8.502e-08 1.057e-07 0.9141 0.1378
+completo split 3.162e-08 2.689e-07 3.448e-07 0.7617 0.1432
+completo split 1.490e-08 5.724e-07 7.294e-07 0.5879 0.1380
+completo split 1.000e-08 8.239e-07 1.055e-06 0.4922 0.1362
+completo split 3.162e-09 2.613e-06 3.277e-06 0.1982 0.1439
+# gradiente_completo smooth vanalbada unsplit norma=2.497839e-02  columnas: h error mediana_por_componente fraccion_componentes_ok top20
+completo unsplit 1.000e-05 2.197e-06 7.296e-09 0.9541 0.9973
+completo unsplit 6.055e-06 1.885e-06 3.513e-09 0.9814 0.9998
+completo unsplit 3.162e-06 1.122e-06 2.678e-09 0.9912 1.0000
+completo unsplit 1.000e-06 5.211e-09 6.678e-09 0.9922 0.1369
+completo unsplit 3.162e-07 1.700e-08 2.162e-08 0.9756 0.1423
+completo unsplit 1.000e-07 5.433e-08 6.456e-08 0.9443 0.1556
+completo unsplit 3.162e-08 1.690e-07 2.173e-07 0.8467 0.1456
+completo unsplit 1.490e-08 3.714e-07 4.558e-07 0.7012 0.1361
+completo unsplit 1.000e-08 5.299e-07 6.514e-07 0.6191 0.1334
+completo unsplit 3.162e-09 1.649e-06 2.106e-06 0.2832 0.1460

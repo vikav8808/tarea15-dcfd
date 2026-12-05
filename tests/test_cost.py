@@ -48,3 +48,38 @@ def test_reset_peak_brings_peak_down_to_current_rss():
         pytest.skip("el sistema no permite escribir en /proc/self/clear_refs")
     assert cost._peak_mb() < high - 200.0
     assert cost._peak_mb() >= cost._status_mb("VmRSS") - 1.0
+
+
+def test_memory_available_is_false_outside_linux(monkeypatch):
+    """Fuera de Linux (simulado cambiando sys.platform) no hay medida."""
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert cost.memory_available() is False
+
+
+@linux_only
+def test_memory_available_on_linux():
+    assert cost.memory_available() is True
+
+
+@pytest.mark.parametrize("part", ["cost", "cost_segment"])
+def test_run_all_skips_cost_outside_linux(part, monkeypatch, capsys, tmp_path):
+    """Fuera de Linux run_all.py avisa y no lanza ninguna medida ni escribe
+    ningun fichero (sys.platform simulado; las medidas reales fallarian)."""
+    import pathlib
+
+    sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
+    try:
+        import run_all
+    finally:
+        sys.path.pop(0)
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("se ha lanzado una medida fuera de Linux")
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(cost, "run_matrix", must_not_run)
+    monkeypatch.setattr(cost, "run_one", must_not_run)
+    monkeypatch.setattr(run_all, "OUT", tmp_path)
+    getattr(run_all, "compute_" + part)()
+    assert "AVISO" in capsys.readouterr().out
+    assert list(tmp_path.iterdir()) == []

@@ -1,13 +1,24 @@
 """Regenera todos los resultados y figuras del informe.
 
-    python run_all.py                  calcula todo y dibuja (~45 min)
+    python run_all.py                  calcula todo y dibuja (~57 min)
     python run_all.py cost convergence solo esas partes
+    python run_all.py gradiente        solo las partes de ese grupo
     python run_all.py --solo-figuras   redibuja a partir de los datos guardados
                                        en results/ sin recalcular nada
+    python run_all.py --lista          grupos, partes y ficheros que genera cada una
 
 Cada parte tiene dos funciones: compute_<parte>() hace las simulaciones y
 guarda los numeros en results/ (JSON o txt); plot_<parte>() solo lee esos
 ficheros y dibuja. Asi una figura se puede retocar sin repetir el calculo.
+(sod y pulse son tan rapidas que se calculan al dibujar.)
+
+Grupos y tiempos medidos (ejecucion completa del 2026-12-05, 3424 s):
+    validacion     sod 2 s, convergence 46 s, pulse 3 s, toro123 13 s
+    gradiente      gradcheck 215 s, gradcheck_limiters 187 s, gradcheck_eps 93 s,
+                   gradcheck_long 86 s
+    coste          cost 267 s, cost_segment 676 s (solo Linux; enchufado)
+    optimizacion   opt_params 455 s, opt_field 451 s, opt_hessian 88 s
+                   (necesita opt_field.json), opt_lbfgs 646 s, cfl_history 194 s
 """
 import json
 import sys
@@ -125,38 +136,95 @@ def plot_pulse():
 
 
 # ------------------------------------------------------------------ gradiente
+GRAD_N, GRAD_T = 16, 0.1
+VAR_NAME = ("rho", "rho u", "rho v", "E")
+
+
+def _branch_summary(loss, U0, scheme, g, hs):
+    """Distancia de cada incognita al cambio de rama de HLLC mas cercano
+    (dcfd.branches) y su relacion con el error de las diferencias finitas en
+    h = eps^(1/3)."""
+    from dcfd import branches
+    from dcfd.gradcheck import H_CUBE, fd_gradient
+    from dcfd.solver import time_grid
+
+    d = 1.0 / GRAD_N
+    dt, nsteps = time_grid(U0, GRAD_T, d, d, cfl=0.3)
+    dist, where = branches.branch_distances(U0, dt, nsteps, d, d, scheme=scheme)
+    absd = np.abs(dist)
+    err = np.abs(fd_gradient(loss, U0, H_CUBE) - g)
+    inside = absd < H_CUBE
+    worst = [np.unravel_index(k, err.shape) for k in np.argsort(err.ravel())[::-1][:5]]
+    return dict(
+        nsteps=nsteps, nearest=float(absd.min()),
+        components_within=[dict(h=float(h), n=int((absd < h).sum())) for h in hs],
+        nearest_kind_count={branches.KINDS[k]: int((where[..., 2] == k).sum())
+                            for k in range(len(branches.KINDS))},
+        n_within_cube=int(inside.sum()),
+        error2_fraction_within_cube=float((err[inside] ** 2).sum() / (err ** 2).sum()),
+        median_error_within_cube=float(np.median(err[inside]) / np.linalg.norm(g)),
+        median_error_rest=float(np.median(err[~inside]) / np.linalg.norm(g)),
+        worst5_at_cube=[dict(
+            component=f"{VAR_NAME[i[0]]}[{i[1]},{i[2]}]",
+            error=float(err[i] / np.linalg.norm(g)), distance=float(dist[i]),
+            step=int(where[i][0]) + 1, evaluation=branches.EVALS[scheme][where[i][1]],
+            kind=branches.KINDS[where[i][2]], face=[int(where[i][3]), int(where[i][4])])
+            for i in worst])
+
+
 def compute_gradcheck():
-    """Error relativo AD vs diferencias finitas centradas en funcion de h
-    (direccion aleatoria, esquema split) y error del gradiente completo."""
-    from dcfd.gradcheck import (build_problem, full_gradient_error,
+    """Gradiente AD frente a diferencias finitas centradas (16 x 16, t = 0.1):
+    derivada direccional en funcion de h (direccion aleatoria, split) para los
+    tres limitadores y los dos estados; gradiente completo por h (van Albada,
+    estado suave, split y unsplit) con las medidas complementarias; derivada a
+    lo largo del gradiente; y cambios de rama de HLLC. Ningun "mejor h": el
+    requisito se mira en los h de gradcheck.H_REQUIREMENT."""
+    import jax
+    import jax.numpy as jnp
+    from dcfd.gradcheck import (H_CUBE, H_INTERVAL, H_REQUIREMENT, H_SQRT, H_TABLE,
+                                build_problem, directional_errors, full_gradient_table,
                                 gradient_check, random_direction)
 
     lines = ["# estado limitador h df_centrada error_relativo  (ad en la cabecera de cada bloque)"]
-    data = dict(n=16, t_end=0.1, scheme="split", directional={}, full={})
+    data = dict(n=GRAD_N, t_end=GRAD_T, scheme="split",
+                criterion=dict(h_requirement=list(H_REQUIREMENT), h_cube=H_CUBE, h_sqrt=H_SQRT,
+                               note="h_requirement elegidos despues de ver los datos; "
+                                    "en h_cube (primer criterio) el requisito no se cumple"),
+                directional={}, full={}, gradient_direction={}, branches={})
     for state in ("smooth", "rest"):
         data["directional"][state] = {}
         for lim in ("vanalbada", "vanleer", "minmod"):
-            loss, U0 = build_problem(state, 16, 0.1, lim, scheme="split")
+            loss, U0 = build_problem(state, GRAD_N, GRAD_T, lim, scheme="split")
             v = random_direction(U0.shape, 0)
             ad, table = gradient_check(loss, U0, v)
-            data["directional"][state][lim] = dict(ad=ad, table=table.tolist(),
-                                                   best=float(table[:, 2].min()))
-            lines.append(f"# {state} {lim} ad={ad:.12e} mejor_error={table[:, 2].min():.2e}")
+            data["directional"][state][lim] = dict(ad=ad, table=table.tolist())
+            lines.append(f"# {state} {lim} ad={ad:.12e}")
             lines += [f"{state} {lim} {h:.3e} {fd:.12e} {err:.3e}" for h, fd, err in table]
     for scheme in ("split", "unsplit"):
-        loss, U0 = build_problem("smooth", 16, 0.1, "vanalbada", scheme=scheme)
-        err, g = full_gradient_error(loss, U0)
-        data["full"][scheme] = dict(norm=float(np.linalg.norm(g)), error=float(err))
-        lines.append(f"# gradiente_completo smooth vanalbada {scheme} "
-                     f"norma={np.linalg.norm(g):.6e} error_relativo={err:.2e}")
+        loss, U0 = build_problem("smooth", GRAD_N, GRAD_T, "vanalbada", scheme=scheme)
+        g, rows = full_gradient_table(loss, U0, hs=H_TABLE)
+        by_h = {r["h"]: r["error"] for r in rows}
+        data["full"][scheme] = dict(
+            norm=float(np.linalg.norm(g)), table=rows,
+            requirement_errors=[by_h[h] for h in H_REQUIREMENT],
+            requirement_max=max(by_h[h] for h in H_REQUIREMENT),
+            error_at_cube=by_h[H_CUBE])
+        lines.append(f"# gradiente_completo smooth vanalbada {scheme} norma={np.linalg.norm(g):.6e}"
+                     "  columnas: h error mediana_por_componente fraccion_componentes_ok top20")
+        lines += [f"completo {scheme} {r['h']:.3e} {r['error']:.3e} {r['median_component']:.3e} "
+                  f"{r['frac_components']:.4f} {r['top20_fraction']:.4f}" for r in rows]
+        v = jnp.asarray(g / np.linalg.norm(g))
+        data["gradient_direction"][scheme] = directional_errors(loss, U0, v, hs=H_TABLE).tolist()
+        data["branches"][scheme] = _branch_summary(loss, U0, scheme, g, H_TABLE)
     (OUT / "gradcheck.txt").write_text("\n".join(lines) + "\n")
     _dump("gradcheck.json", data)
 
 
 def plot_gradcheck():
     data = _load("gradcheck.json")
+    crit = data["criterion"]
     titles = {"smooth": "Estado suave", "rest": "Gas en reposo + pulso de presión"}
-    fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.8), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(14.5, 3.9))
     for ax, state in zip(axes, ("smooth", "rest")):
         for lim, r in data["directional"][state].items():
             table = np.array(r["table"])
@@ -164,11 +232,149 @@ def plot_gradcheck():
                       color=COL[lim], label=LIMITER_NAME[lim])
         ax.axhline(1e-6, color=COL["exacta"], ls="--", lw=1, label=r"requisito $10^{-6}$")
         ax.set_xlabel("paso de las diferencias finitas, $h$")
-        ax.set_title(titles[state])
-    axes[0].set_ylabel("error relativo de la derivada direccional")
+        ax.set_ylabel("error relativo de la derivada direccional")
+        ax.set_title(titles[state] + " (dirección aleatoria)", fontsize=10)
     axes[0].legend(frameon=False, fontsize=8)
+    ax = axes[2]
+    for scheme, color in (("split", COL["vanalbada"]), ("unsplit", COL["forward"])):
+        rows = data["full"][scheme]["table"]
+        ax.loglog([r["h"] for r in rows], [r["error"] for r in rows], "o-", ms=3,
+                  color=color, label=f"gradiente completo, {scheme}")
+    ax.axvspan(min(crit["h_requirement"]), max(crit["h_requirement"]), color="0.9",
+               label="$h$ donde se exige el requisito")
+    ax.axvline(crit["h_cube"], color=COL["grad"], ls=":", lw=1, label=r"$h = \varepsilon^{1/3}$ (no cumple)")
+    ax.axhline(1e-6, color=COL["exacta"], ls="--", lw=1)
+    ax.set_xlabel("paso de las diferencias finitas, $h$")
+    ax.set_ylabel(r"$\|g_{AD} - g_{DF}\| / \|g_{AD}\|$")
+    ax.set_title("Estado suave, van Albada: gradiente completo", fontsize=10)
+    ax.legend(frameon=False, fontsize=7)
     fig.suptitle("Gradiente automático frente a diferencias finitas centradas")
     _save(fig, "gradcheck.png")
+
+
+def compute_gradcheck_limiters():
+    """Gradiente COMPLETO (no direccional) frente a diferencias finitas con los
+    tres limitadores en los dos estados (suave y gas en reposo + pulso), split,
+    en los h del requisito y en eps^(1/3). Solo mide: el requisito de la tarea
+    se exige con van Albada en el estado suave (compute_gradcheck)."""
+    from dcfd.gradcheck import H_CUBE, H_REQUIREMENT, build_problem, full_gradient_table
+
+    out = dict(n=GRAD_N, t_end=GRAD_T, scheme="split", h_requirement=list(H_REQUIREMENT),
+               h_cube=H_CUBE, states={})
+    for state in ("smooth", "rest"):
+        out["states"][state] = {}
+        for lim in ("vanalbada", "vanleer", "minmod"):
+            loss, U0 = build_problem(state, GRAD_N, GRAD_T, lim, scheme="split")
+            g, rows = full_gradient_table(loss, U0, hs=H_REQUIREMENT + (H_CUBE,))
+            errs = [r["error"] for r in rows[:len(H_REQUIREMENT)]]
+            out["states"][state][lim] = dict(
+                norm=float(np.linalg.norm(g)), table=rows, requirement_errors=errs,
+                requirement_max=max(errs), meets_requirement=bool(max(errs) < 1e-6),
+                error_at_cube=rows[-1]["error"])
+    _dump("gradcheck_limiters.json", out)
+
+
+def plot_gradcheck_limiters():
+    pass  # sin figura: es una tabla
+
+
+def compute_gradcheck_eps():
+    """Van Albada con el gas en reposo: error del gradiente completo frente a
+    h para tres valores de eps (1e-6, 1e-8 = el del codigo, 1e-10). Comprueba
+    que el fallo en h = 1e-6 es truncamiento O(h^2) con constante ~ 1 / eps y
+    no un cambio de rama. Solo mide: registra limitadores temporales con otro
+    eps, sin tocar el del solver."""
+    from dcfd import euler
+    from dcfd.gradcheck import build_problem, full_gradient_table
+
+    hs = [float(h) for h in 10.0 ** np.arange(-4.0, -7.25, -0.5)]
+    out = dict(n=GRAD_N, t_end=GRAD_T, scheme="split", state="rest", hs=hs, eps={})
+    for eps in (1e-6, 1e-8, 1e-10):
+        name = f"vanalbada_eps{eps:.0e}"
+        euler.LIMITERS[name] = lambda a, b, eps=eps: euler.vanalbada(a, b, eps=eps)
+        try:
+            loss, U0 = build_problem("rest", GRAD_N, GRAD_T, name, scheme="split")
+            g, rows = full_gradient_table(loss, U0, hs=hs)
+        finally:
+            del euler.LIMITERS[name]
+        errs = [r["error"] for r in rows]
+        slopes = [float(np.log(errs[i - 1] / errs[i]) / np.log(hs[i - 1] / hs[i]))
+                  for i in range(1, len(hs))]
+        out["eps"][f"{eps:.0e}"] = dict(norm=float(np.linalg.norm(g)), table=rows,
+                                         slopes=slopes)
+    _dump("gradcheck_eps.json", out)
+
+
+def plot_gradcheck_eps():
+    pass  # sin figura: es una tabla
+
+
+LONG_N, LONG_TIMES = 32, (0.25, 0.5, 0.75)
+
+
+def _neighbor_jump(U, k):
+    """Mayor salto de la primitiva k entre celdas vecinas, dividido por su rango."""
+    from dcfd.euler import cons_to_prim
+
+    f = np.asarray(cons_to_prim(U))[k]
+    return float(max(np.abs(f - np.roll(f, 1, 0)).max(), np.abs(f - np.roll(f, 1, 1)).max())
+                 / (f.max() - f.min()))
+
+
+def compute_gradcheck_long():
+    """Caso largo: derivada direccional a 32 x 32 con ~100-300 pasos, con y sin
+    checkpointing, en todos los h de H_INTERVAL, y numero de cambios de rama de
+    HLLC que cruza cada diferencia finita. Antes se mide si el estado sigue
+    siendo suave: cociente del salto maximo entre celdas vecinas al pasar de
+    n a 2n (2 si el campo esta resuelto; hacia 1 si se ha formado un frente)."""
+    import jax
+    import jax.numpy as jnp
+    from dcfd import branches
+    from dcfd.gradcheck import H_INTERVAL, build_problem, fd_central, random_direction
+
+    out = dict(n=LONG_N, limiter="vanalbada", scheme="split", hs=list(H_INTERVAL), cases=[])
+    for t_end in LONG_TIMES:
+        smooth = {}
+        for n in (LONG_N, 2 * LONG_N):
+            U0, d = cases.smooth_state(n)
+            dt, nsteps = time_grid(U0, t_end, d, d, cfl=0.3)
+            U = simulate_jit(U0, dt, nsteps, d, d, limiter="vanalbada", scheme="split")
+            smooth[n] = dict(rho=_neighbor_jump(U, 0), p=_neighbor_jump(U, 3), nsteps=nsteps,
+                             cfl_final=float(cfl_number(U, dt, d, d)))
+        loss, U0 = build_problem("smooth", LONG_N, t_end, "vanalbada", scheme="split")
+        loss_ck, _ = build_problem("smooth", LONG_N, t_end, "vanalbada", scheme="split",
+                                   checkpoint=True)
+        g = np.asarray(jax.grad(loss)(U0))
+        g_ck = np.asarray(jax.grad(loss_ck)(U0))
+        d = 1.0 / LONG_N
+        dt, nsteps = time_grid(U0, t_end, d, d, cfl=0.3)
+        case = dict(
+            t_end=t_end, nsteps=nsteps, cfl_final=smooth[LONG_N]["cfl_final"],
+            jump_rho=smooth[LONG_N]["rho"], jump_p=smooth[LONG_N]["p"],
+            jump_ratio_rho=smooth[LONG_N]["rho"] / smooth[2 * LONG_N]["rho"],
+            jump_ratio_p=smooth[LONG_N]["p"] / smooth[2 * LONG_N]["p"],
+            grad_norm=float(np.linalg.norm(g)),
+            checkpoint_vs_plain=float(np.abs(g_ck - g).max() / np.abs(g).max()),
+            directions={})
+        for name, v in (("gradient", jnp.asarray(g / np.linalg.norm(g))),
+                        ("random", random_direction(U0.shape, 0))):
+            ad = float(np.vdot(g, np.asarray(v)))
+            ad_ck = float(np.vdot(g_ck, np.asarray(v)))
+            dist = branches.branches_along(U0, v, dt, nsteps, d, d)
+            rows = []
+            for h in H_INTERVAL:
+                fd = fd_central(loss, U0, v, h)
+                rows.append(dict(h=h, error=abs(fd - ad) / abs(ad),
+                                 error_checkpoint=abs(fd - ad_ck) / abs(ad_ck),
+                                 branches_crossed=int(np.searchsorted(dist, h))))
+            case["directions"][name] = dict(ad=ad, n_indicators=int(dist.size),
+                                            nearest_branch=float(dist[0]), table=rows)
+        out["cases"].append(case)
+    _dump("gradcheck_long.json", out)
+
+
+def plot_gradcheck_long():
+    pass  # sin figura: es una tabla
 
 
 # ---------------------------------------------------------------------- coste
@@ -177,14 +383,57 @@ COST_STEPS = (32, 64, 128, 256)          # los tres modos
 COST_STEPS_CKPT = (512, 1024, 2048)      # sin "grad": no cabria en memoria
 
 
+def _cost_measurable(part):
+    """Fuera de Linux no hay /proc/self/status: se avisa y se salta la medida
+    (la figura se dibuja con el JSON guardado en results/)."""
+    from dcfd.cost import memory_available
+
+    if memory_available():
+        return True
+    print(f"AVISO: la medida de memoria (VmHWM) solo existe en Linux; se salta "
+          f"el calculo de '{part}' y se usa el fichero guardado en results/.")
+    return False
+
+
 def compute_cost():
     """Memoria y tiempo del gradiente con y sin checkpointing (malla 64^2).
-    Lanza un proceso nuevo por cada medida. Tarda ~10 min."""
+    Lanza un proceso nuevo por cada medida. Tarda ~4,5 min."""
     from dcfd.cost import run_matrix
 
+    if not _cost_measurable("cost"):
+        return
     data = run_matrix(n=COST_N, steps=COST_STEPS)
     data += run_matrix(n=COST_N, steps=COST_STEPS_CKPT, modes=("forward", "grad_ckpt"))
     _dump("cost.json", data)
+
+
+# tamano del tramo del checkpointing. El ultimo de cada lista es el tramo por
+# defecto ANTERIOR, round(sqrt(nsteps)), escrito de forma explicita: con None se
+# mediria el tramo por defecto actual (sqrt(nsteps / 157) = 1, 3 y 4), que ya
+# esta en la lista, y se perderia la comparacion con el anterior.
+COST_SEGMENTS = {256: (1, 2, 4, 8, 16), 1024: (2, 3, 8, 16, 32), 2048: (2, 4, 8, 16, 45)}
+
+
+def compute_cost_segment():
+    """Memoria y tiempo del gradiente con checkpointing en funcion del tamano
+    del tramo interior (malla 64^2). Un proceso por medida. Tarda ~11 min."""
+    from dcfd.cost import run_one
+    from dcfd.solver import split_steps
+
+    if not _cost_measurable("cost_segment"):
+        return
+    data = []
+    for nsteps, segments in COST_SEGMENTS.items():
+        for n_inner in segments:
+            r = run_one("grad_ckpt", COST_N, nsteps, n_inner)
+            n_outer, n_in, rest = split_steps(nsteps, n_inner)
+            r.update(n_inner=n_in, n_outer=n_outer, rest=rest,
+                     default_segment=n_in == split_steps(nsteps)[1],
+                     previous_default_segment=n_in == int(round(nsteps ** 0.5)))
+            data.append(r)
+            print(f"   {nsteps} pasos, tramo {n_in}: {r['t_run']:.2f} s, "
+                  f"anadida {r['run_peak_mb'] - r['rss_before_runs_mb']:.0f} MB", flush=True)
+    _dump("cost_segment.json", data)
 
 
 def plot_cost():
@@ -223,8 +472,9 @@ def plot_cost():
 
 # ------------------------------------------------------------------ problema A
 def compute_opt_params():
-    """Problema A: recuperar los 4 parametros del pulso. Tarda ~12 min
+    """Problema A: recuperar los 4 parametros del pulso. Tarda ~7,5 min
     (la mayor parte, las 8 partidas en paralelo con vmap)."""
+    import time
     from dcfd import optimize as opt
 
     lr, iters = 0.02, 400
@@ -233,7 +483,9 @@ def compute_opt_params():
     for lim in ("vanalbada", "vanleer"):
         P = opt.make_problem_a(limiter=lim)
         g, table = opt.gradient_table(P["loss"], P["theta_ref"])
+        t0 = time.perf_counter()
         r = opt.solve_a(P, P["theta_ref"], lr=lr, iters=iters)
+        seconds = time.perf_counter() - t0   # tiempo de pared, compilacion incluida
         err = np.abs(r["theta_hist"] - np.asarray(P["theta_true"])).max(axis=1)
         inside = err < opt.TOL_CONVERGED
         out["runs"][lim] = dict(
@@ -242,7 +494,7 @@ def compute_opt_params():
             loss=r["loss"].tolist(), theta_hist=r["theta_hist"].tolist(),
             phys_final=np.asarray(opt.to_phys(r["theta"])).tolist(),
             scaled_error_final=float(err[-1]),
-            converged=bool(opt.converged(r["theta"], P["theta_true"])),
+            converged=bool(opt.converged(r["theta"], P["theta_true"])), seconds=seconds,
             # primera iteracion a partir de la cual el error no vuelve a pasar del 1 %
             iter_within_tol=int(len(err) - np.argmin(inside[::-1])) if inside[-1] else None,
             cfl_final=opt.final_cfl(P, r["theta"]))
@@ -251,10 +503,12 @@ def compute_opt_params():
     seeds = list(range(8))
     P = opt.make_problem_a(checkpoint=True)
     starts = opt.sample_starts(seeds)
+    t0 = time.perf_counter()
     m = opt.solve_a_multistart(P, starts, lr=lr, iters=iters)
+    seconds = time.perf_counter() - t0       # tiempo de pared, compilacion incluida
     ok = opt.converged(m["theta"], P["theta_true"])
     multi = dict(lr=lr, iters=iters, seeds=seeds, box=[list(b) for b in opt.BOX],
-                 n_converged=int(ok.sum()), converged=ok.tolist(),
+                 n_converged=int(ok.sum()), converged=ok.tolist(), seconds=seconds,
                  phys_start=np.asarray(opt.to_phys(starts)).tolist(),
                  phys_final=np.asarray(opt.to_phys(m["theta"])).tolist(),
                  scaled_error_final=np.abs(m["theta"] - np.asarray(P["theta_true"])).max(axis=1).tolist(),
@@ -277,7 +531,7 @@ def plot_opt_params():
                     color=COL[lim], label=LIMITER_NAME[lim])
     a1.set_xlabel("iteración de Adam")
     a1.set_ylabel("pérdida normalizada (1 en la partida)")
-    a1.set_title("Pérdida, partida del enunciado")
+    a1.set_title("Pérdida, partida nominal")
     a1.legend(frameon=False)
     hist = np.asarray(opt.to_phys(np.asarray(out["runs"]["vanalbada"]["theta_hist"])))
     for k, name in enumerate(("amplitud $a$", "$x_0$", "$y_0$", "anchura $w$")):
@@ -304,7 +558,7 @@ def compute_opt_field():
     """Problema B: recuperar la densidad inicial completa (1024 incognitas).
     Tambien mide el coste del gradiente en A y en B y, aparte, una unica
     ejecucion con penalizacion de suavidad. Adam con paso decreciente (coseno);
-    las dos ejecuciones se repiten con paso constante para comparar. Tarda ~9 min."""
+    las dos ejecuciones se repiten con paso constante para comparar. Tarda ~7,5 min."""
     from dcfd import optimize as opt
 
     lr, iters, weight = 0.01, 1000, 0.1
@@ -337,13 +591,8 @@ def compute_opt_field():
                     rho=res["rho"].tolist(), error_spectrum=E.tolist(),
                     error_fraction_k_ge_8=float(E[8:].sum() / E.sum()))
 
-    # por que la perdida y el error de la densidad no bajan a la vez
+    # sensibilidad modo a modo (el espectro del hessiano va en opt_hessian)
     modes = [(1, 0), (4, 0), (8, 0), (12, 0), (16, 0), (1, 1), (8, 8), (12, 12), (16, 16)]
-    w, V = opt.hessian_spectrum(P)
-    eq = (np.log(r["rho"]) - np.log(rho_true)).ravel()
-    c2 = (V.T @ eq) ** 2
-    low = w < 1e-4
-    k_min, E_min = opt.error_spectrum(V[:, 0].reshape(P["n"], P["n"]))
     out = dict(
         n=P["n"], nsteps=P["nsteps"], dt=P["dt"], lr=lr, iters=iters,
         schedule="cosine_decay_schedule(lr, iters)",
@@ -352,11 +601,6 @@ def compute_opt_field():
         constant_lr=dict(main=summary(rc), regularized=dict(weight=weight, **summary(rrc))),
         mode_sensitivity=[dict(kx=kx, ky=ky, loss_per_energy=v)
                           for (kx, ky), v in zip(modes, opt.mode_sensitivity(P, modes))],
-        hessian=dict(eig_max=float(w[-1]), eig_min=float(w[0]), cond=float(w[-1] / w[0]),
-                     n_eig_below_1em4=int(low.sum()),
-                     error_fraction_in_eig_below_1em4=float(c2[low].sum() / c2.sum()),
-                     least_visible_fraction_k_ge_8=float(E_min[8:].sum() / E_min.sum()),
-                     quadratic_model_loss=float(eq @ (V * w) @ V.T @ eq)),
         cfl_final=float(cfl_number(P["final_state"](np.log(r["rho"])), P["dt"], P["d"], P["d"])))
     _dump("opt_field.json", out)
 
@@ -372,6 +616,140 @@ def compute_opt_field():
         cost.append(dict(problem=name, unknowns=unknowns, n=prob["n"], nsteps=prob["nsteps"],
                          t_grad=t, t_grad_per_step=t / prob["nsteps"], runs=runs))
     _dump("opt_cost.json", cost)
+
+
+def compute_opt_hessian():
+    """Espectro del hessiano de la perdida del problema B en la solucion
+    verdadera (H = 2 J^T J / norma) y reparto del error final de la ejecucion
+    principal entre sus autovectores. Lee la densidad recuperada de
+    opt_field.json (no repite la optimizacion)."""
+    from dcfd import optimize as opt
+
+    field = _load("opt_field.json")
+    P = opt.make_problem_b(n=field["n"])
+    assert P["nsteps"] == field["nsteps"]
+    rho_true = np.asarray(P["rho_true"])
+    w, V = opt.hessian_spectrum(P)
+    eq = (np.log(np.array(field["main"]["rho"])) - np.log(rho_true)).ravel()  # error en q
+    _, E_min = opt.error_spectrum(V[:, 0].reshape(P["n"], P["n"]))
+    out = dict(
+        n=P["n"], nsteps=P["nsteps"], definition="H = 2 J^T J / norm; L ~ 0.5 dq^T H dq",
+        eig_max=float(w[-1]), eig_min=float(w[0]), cond=float(w[-1] / w[0]),
+        low_eig_rel=opt.LOW_EIG_REL,   # umbral principal; la tabla da los tres
+        low_eig_table=opt.low_eigenvalue_table(w, V, eq),
+        least_visible_fraction_k_ge_8=float(E_min[8:].sum() / E_min.sum()),
+        quadratic_model_loss=opt.quadratic_model(w, V, eq),
+        misfit_final=field["main"]["misfit_final"],
+        eigenvalues=w.tolist())
+
+    # modelo cuadratico frente a la perdida real a lo largo del error final de
+    # Adam: L(q* + s e) / (0.5 s^2 e^T H e). Control del efecto de seleccion:
+    # los mismos coeficientes en los autovectores con signos al azar.
+    import jax
+    import jax.numpy as jnp
+    from dcfd import euler
+
+    q_true = np.log(rho_true)
+    scales = [1e-4, 1e-3, 1e-2, 3e-2, 1e-1, 0.3, 1.0]
+
+    def ratios(problem, w_, V_, direction):
+        f = jax.jit(problem["misfit_loss"])
+        return [float(f(jnp.asarray(q_true + s * direction.reshape(q_true.shape))))
+                / opt.quadratic_model(w_, V_, s * direction) for s in scales]
+
+    e = eq.reshape(q_true.shape)
+    rng = np.random.default_rng(0)
+    coef = V.T @ eq
+    control = [ratios(P, w, V, V @ (coef * rng.choice([-1.0, 1.0], coef.size))) for _ in range(3)]
+    by_eps = {}
+    for eps in (1e-6, 1e-10):   # el del codigo es 1e-8
+        name = f"vanalbada_eps{eps:.0e}"
+        euler.LIMITERS[name] = lambda a, b, eps=eps: euler.vanalbada(a, b, eps=eps)
+        try:
+            Pe = opt.make_problem_b(n=field["n"], limiter=name)
+            we, Ve = opt.hessian_spectrum(Pe)
+            by_eps[f"{eps:.0e}"] = ratios(Pe, we, Ve, eq)
+        finally:
+            del euler.LIMITERS[name]
+    out["quadratic_scan"] = dict(
+        scales=scales, error_max_abs_q=float(np.abs(e).max()), ratio=ratios(P, w, V, eq),
+        ratio_random_signs=control, ratio_other_eps=by_eps,
+        note="ratio = L(q* + s e) / (0.5 s^2 e^T H e); e = error final de Adam en q")
+
+    # reparto de la perdida (sin ponderar) entre las cuatro variables conservadas
+    target = np.asarray(P["final_state"](jnp.asarray(q_true)))
+
+    def by_variable(q):
+        r = np.asarray(P["final_state"](jnp.asarray(q))) - target
+        part = (r ** 2).sum(axis=(1, 2))
+        return (part / part.sum()).tolist()
+
+    out["loss_fraction_by_variable"] = dict(
+        variables=["rho", "rho u", "rho v", "E"],
+        start=by_variable(np.zeros_like(q_true)), adam_final=by_variable(q_true + e))
+    _dump("opt_hessian.json", out)
+
+
+def plot_opt_hessian():
+    pass  # sin figura propia: los numeros se citan en el notebook y el informe
+
+
+def compute_opt_lbfgs():
+    """Problema B con L-BFGS en vez de Adam (misma partida, sin regularizar,
+    32 x 32): separa lo que es del optimizador de lo que es del mal
+    condicionamiento. Coste real de cada ejecucion: evaluaciones de perdida +
+    gradiente y tiempo de pared (comparar por iteraciones no es justo: L-BFGS
+    hace una busqueda lineal). Tarda ~11 min."""
+    import time
+    from dcfd import optimize as opt
+
+    def timed(fn):
+        t0 = time.perf_counter()
+        out = fn()
+        return out, time.perf_counter() - t0
+
+    P = opt.make_problem_b()
+    Preg = opt.make_problem_b(smooth_weight=0.1)
+    # compilacion: la misma funcion con 2 iteraciones (no depende de la longitud del scan)
+    _, c_adam = timed(lambda: opt.solve_b(P, lr=0.01, iters=2))
+    _, c_lbfgs = timed(lambda: opt.solve_b_lbfgs(P, iters=2))
+    ra, t_adam = timed(lambda: opt.solve_b(P, lr=0.01, iters=1000))
+    rr, t_reg = timed(lambda: opt.solve_b(Preg, lr=0.01, iters=1000))
+    r1, t_l1 = timed(lambda: opt.solve_b_lbfgs(P, iters=1000))
+    r, t_l3 = timed(lambda: opt.solve_b_lbfgs(P, iters=3000))
+    # las 1000 primeras iteraciones de la ejecucion larga no tienen por que ser
+    # identicas bit a bit a la corta (son dos programas compilados distintos):
+    # se guarda cuanto difieren
+    same = np.abs(r["misfit"][:1001] / r1["misfit"] - 1.0)
+
+    def row(name, res, iters, evals, seconds, compile_s):
+        return dict(run=name, iters=iters, value_and_grad_evals=int(evals),
+                    monitor_forward_sims=iters + 1, seconds_total=seconds,
+                    seconds_compile_estimate=compile_s,
+                    misfit=float(res["misfit"][iters]), err_l2=float(res["err_l2"][iters]),
+                    err_max=float(res["err_max"][iters]))
+
+    ls = r["linesearch_steps"]
+    marks = [0, 10, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 2500, 3000]
+    _dump("opt_lbfgs.json", dict(
+        n=P["n"], nsteps=P["nsteps"], iters=3000, memory=10,
+        cost=[row("Adam (coseno)", ra, 1000, 1000, t_adam, c_adam),
+              row("Adam + suavidad 0.1", rr, 1000, 1000, t_reg, c_adam),
+              row("L-BFGS, 1000 iteraciones", r1, 1000, r1["linesearch_steps"].sum(), t_l1, c_lbfgs),
+              row("L-BFGS, 3000 iteraciones", r, 3000, ls.sum(), t_l3, c_lbfgs)],
+        cost_note="value_and_grad_evals: una simulacion directa y una inversa cada una. "
+                  "monitor_forward_sims: simulacion extra por iteracion solo para registrar "
+                  "la perdida sin regularizar (no la usa el optimizador). seconds_total "
+                  "incluye compilar; seconds_compile_estimate es la misma funcion con 2 iteraciones.",
+        linesearch_steps_max=int(ls.max()), linesearch_steps_mean=float(ls.mean()),
+        short_vs_long_run_max_rel_diff=float(same.max()),
+        short_vs_long_run_rel_diff_at_1000=float(same[-1]),
+        marks=[dict(iter=k, misfit=float(r["misfit"][k]), err_l2=float(r["err_l2"][k]),
+                    err_max=float(r["err_max"][k]),
+                    value_and_grad_evals=int(ls[:k].sum())) for k in marks],
+        misfit_max_jump=float((r["misfit"][1:] / r["misfit"][:-1]).max()),
+        misfit=r["misfit"].tolist(), err_l2=r["err_l2"].tolist(), err_max=r["err_max"].tolist(),
+        linesearch_steps=ls.tolist(), rho=r["rho"].tolist()))
 
 
 def plot_opt_field():
@@ -430,28 +808,154 @@ def plot_opt_field():
     _save(fig, "opt_field_reg.png")
 
 
+# --------------------------------------------- medidas sin figura (fase 2)
+def compute_toro123():
+    """Problema 123 de Toro (dos rarefacciones que casi hacen vacio): el
+    esquema no tiene ninguna garantia de positividad. Se mide si aparece
+    densidad o presion no positivas o NaN, en que paso, y los minimos."""
+    import jax
+    import jax.numpy as jnp
+    from dcfd import exact_riemann
+    from dcfd.euler import cons_to_prim, prim_to_cons
+    from dcfd.solver import STEPS
+
+    left, right, t_end = (1.0, -2.0, 0.4), (1.0, 2.0, 0.4), 0.15
+    ps, _ = exact_riemann.star_state(left, right)
+    out = dict(left=left, right=right, t_end=t_end, p_star=ps,
+               rho_star=left[0] * (ps / left[2]) ** (1.0 / 1.4), runs=[])
+    for n, cfl, scheme in ((100, 0.2, "split"), (200, 0.2, "split"), (400, 0.2, "split"),
+                           (100, 0.1, "split"), (100, 0.4, "split"), (100, 0.2, "unsplit")):
+        x = (np.arange(n) + 0.5) / n
+        W1 = np.stack([np.where(x < 0.5, left[0], right[0]), np.where(x < 0.5, left[1], right[1]),
+                       np.zeros(n), np.where(x < 0.5, left[2], right[2])])
+        U0 = prim_to_cons(jnp.asarray(np.repeat(W1[:, :, None], 2, axis=2)))
+        d = 1.0 / n
+        dt, nsteps = time_grid(U0, t_end, d, 1.0, cfl=cfl)
+        exact = exact_riemann.sample((x - 0.5) / t_end, left, right, 1.4)
+        for lim in ("vanalbada", "vanleer", "minmod"):
+            step = jax.jit(lambda U: STEPS[scheme](U, dt, d, 1.0, "outflow", "periodic", 1.4, lim))
+            U, first, rho_min, p_min = U0, None, np.inf, np.inf
+            for k in range(nsteps):
+                U = step(U)
+                W = np.asarray(cons_to_prim(U))
+                if not np.isfinite(W).all():
+                    first = first or dict(step=k + 1, kind="NaN")
+                    break
+                rho_min, p_min = min(rho_min, W[0].min()), min(p_min, W[3].min())
+                if first is None and (W[0].min() <= 0.0 or W[3].min() <= 0.0):
+                    first = dict(step=k + 1, kind="rho <= 0" if W[0].min() <= 0.0 else "p <= 0")
+            W = np.asarray(cons_to_prim(U))[:, :, 0]
+            err = np.mean(np.abs(W[[0, 1, 3]] - exact), axis=1)
+            out["runs"].append(dict(n=n, cfl=cfl, scheme=scheme, limiter=lim, nsteps=nsteps,
+                                    first_unphysical=first, rho_min=float(rho_min),
+                                    p_min=float(p_min), l1_rho_u_p=err.tolist()))
+    _dump("toro123.json", out)
+
+
+def compute_cfl_history():
+    """CFL maximo (sobre todos los pasos de la simulacion) en cada iteracion
+    de una optimizacion de A y otra de B, configuracion completa. El paso de
+    tiempo es fijo: se mide si los estados que visita Adam lo desbordan."""
+    import jax
+    from dcfd import optimize as opt
+
+    PA = opt.make_problem_a()
+    ra = opt.solve_a(PA, PA["theta_ref"], lr=0.02, iters=400)
+    cfl_a = np.asarray(jax.jit(jax.vmap(lambda t: opt.trajectory_max_cfl(PA, t)))(ra["theta_hist"]))
+    PB = opt.make_problem_b()
+    step = opt.optax.cosine_decay_schedule(0.01, 1000)
+    run = jax.jit(lambda q: opt.run_adam(PB["loss"], q, step, 1000,
+                                         record=lambda q: opt.trajectory_max_cfl(PB, q)))
+    _, loss_b, cfl_b = run(PB["q_start"])
+    cfl_b = np.asarray(cfl_b)
+    out = {}
+    for name, P, c, x_true in (("A", PA, cfl_a, PA["theta_true"]),
+                               ("B", PB, cfl_b, np.log(np.asarray(PB["rho_true"])))):
+        out[name] = dict(n=P["n"], nsteps=P["nsteps"], dt=P["dt"], cfl_design=0.3,
+                         cfl_target=float(opt.trajectory_max_cfl(P, x_true)),
+                         cfl_start=float(c[0]), cfl_max=float(c.max()),
+                         iter_of_max=int(c.argmax()), cfl_final=float(c[-1]), history=c.tolist())
+    out["B"]["loss_final"] = float(loss_b[-1])
+    _dump("cfl_history.json", out)
+
+
+def _no_plot():
+    pass
+
+
+# Partes por grupos. Cada parte: (calculo, dibujo, que genera en results/).
+# Tiempos de la ejecucion completa del 2026-12-05 (portatil enchufado, CPU).
+GROUPS = {
+    "validacion": "validacion del solver (paso 1)",
+    "gradiente": "gradiente con jax.grad frente a diferencias finitas (paso 2)",
+    "coste": "memoria y tiempo del gradiente, checkpointing (paso 3); solo Linux",
+    "optimizacion": "optimizacion con el gradiente (paso 4)",
+}
 PARTS = {
-    "sod": (compute_sod, plot_sod),
-    "convergence": (compute_convergence, plot_convergence),
-    "pulse": (compute_pulse, plot_pulse),
-    "gradcheck": (compute_gradcheck, plot_gradcheck),
-    "cost": (compute_cost, plot_cost),
-    "opt_params": (compute_opt_params, plot_opt_params),
-    "opt_field": (compute_opt_field, plot_opt_field),
+    # --- validacion
+    "sod": ("validacion", compute_sod, plot_sod, "sod.png"),
+    "convergence": ("validacion", compute_convergence, plot_convergence,
+                    "convergence_<limitador>.txt, convergence.png"),
+    "pulse": ("validacion", compute_pulse, plot_pulse, "pulse.png"),
+    "toro123": ("validacion", compute_toro123, _no_plot, "toro123.json"),
+    # --- gradiente
+    "gradcheck": ("gradiente", compute_gradcheck, plot_gradcheck,
+                  "gradcheck.json, gradcheck.txt, gradcheck.png"),
+    "gradcheck_limiters": ("gradiente", compute_gradcheck_limiters, plot_gradcheck_limiters,
+                           "gradcheck_limiters.json"),
+    "gradcheck_eps": ("gradiente", compute_gradcheck_eps, plot_gradcheck_eps, "gradcheck_eps.json"),
+    "gradcheck_long": ("gradiente", compute_gradcheck_long, plot_gradcheck_long, "gradcheck_long.json"),
+    # --- coste
+    "cost": ("coste", compute_cost, plot_cost, "cost.json, cost.png"),
+    "cost_segment": ("coste", compute_cost_segment, _no_plot, "cost_segment.json"),
+    # --- optimizacion (opt_hessian necesita opt_field.json: va despues de opt_field)
+    "opt_params": ("optimizacion", compute_opt_params, plot_opt_params,
+                   "opt_params.json, opt_multistart.json, opt_params.png"),
+    "opt_field": ("optimizacion", compute_opt_field, plot_opt_field,
+                  "opt_field.json, opt_cost.json, opt_field.png, opt_field_reg.png"),
+    "opt_hessian": ("optimizacion", compute_opt_hessian, plot_opt_hessian, "opt_hessian.json"),
+    "opt_lbfgs": ("optimizacion", compute_opt_lbfgs, _no_plot, "opt_lbfgs.json"),
+    "cfl_history": ("optimizacion", compute_cfl_history, _no_plot, "cfl_history.json"),
 }
 
+
+def _expand(names):
+    """Cambia cada nombre de grupo por sus partes, en el orden de PARTS."""
+    out = []
+    for name in names:
+        out += [p for p, v in PARTS.items() if v[0] == name] if name in GROUPS else [name]
+    return out
+
+
+def _list_parts():
+    for group, text in GROUPS.items():
+        print(f"{group}: {text}")
+        for name, (g, _, _, files) in PARTS.items():
+            if g == group:
+                print(f"    {name:20s} {files}")
+
+
 if __name__ == "__main__":
+    import time
+
     args = sys.argv[1:]
+    if "--lista" in args:
+        _list_parts()
+        sys.exit(0)
     plots_only = "--solo-figuras" in args
-    names = [a for a in args if not a.startswith("--")] or list(PARTS)
+    names = _expand([a for a in args if not a.startswith("--")]) or list(PARTS)
     unknown = [n for n in names if n not in PARTS]
     if unknown:
-        sys.exit(f"partes desconocidas: {unknown}; disponibles: {list(PARTS)}")
+        sys.exit(f"partes desconocidas: {unknown}; disponibles: {list(PARTS)}; "
+                 f"grupos: {list(GROUPS)}")
+    t_start = time.perf_counter()
     for name in names:
-        compute, plot = PARTS[name]
+        group, compute, plot, _ = PARTS[name]
+        t0 = time.perf_counter()
         if not plots_only:
-            print("calculando", name)
+            print(f"calculando {name} ({group})", flush=True)
             compute()
-        print("dibujando", name)
+        print("dibujando", name, flush=True)
         plot()
-    print("resultados y figuras en", OUT)
+        print(f"   {name}: {time.perf_counter() - t0:.0f} s", flush=True)
+    print(f"resultados y figuras en {OUT} ({time.perf_counter() - t_start:.0f} s en total)")

@@ -87,3 +87,31 @@ def test_second_order_on_smooth_flow():
     # medido: 1.77 (32->64) y 1.91 (64->128); tiende a 2 desde abajo porque
     # el limitador recorta los extremos de la onda
     assert orders[-1] > 1.8, f"errores={e}, ordenes={orders}"
+
+
+def test_second_order_self_convergence_nonlinear():
+    """Orden 2 en un flujo NO lineal (cases.smooth_state: todas las variables
+    varian, ondas acusticas y adveccion a la vez), sin solucion exacta:
+    autoconvergencia. e_n = ||U_n - R(U_2n)||_1, con R la media de 2 x 2 celdas
+    (los datos son medias de celda), y orden = log2(e_n / e_2n).
+
+    OJO: esto prueba que el esquema converge con orden 2 hacia SU limite, no
+    que ese limite sea la solucion correcta de las ecuaciones de Euler (un
+    error consistente, p. ej. en el flujo, no se veria). Lo segundo lo cubren
+    los tests de HLLC contra valores exactos (test_euler.py: contacto aislado
+    y caso calculado a mano), Sod frente al Riemann exacto y la onda de
+    densidad. Sod solo no basta: la prueba de mutacion (tools/mutate_hllc.py)
+    muestra que no detecta un error en el flujo de energia."""
+    def run(n):
+        U0, d = cases.smooth_state(n)
+        dt, nsteps = time_grid(U0, 0.1, d, d, cfl=0.3)
+        return np.asarray(simulate_jit(U0, dt, nsteps, d, d, limiter="vanalbada", scheme="split"))
+
+    def restrict(U):
+        return 0.25 * (U[:, 0::2, 0::2] + U[:, 1::2, 0::2] + U[:, 0::2, 1::2] + U[:, 1::2, 1::2])
+
+    U = {n: run(n) for n in (16, 32, 64, 128)}
+    e = [np.mean(np.abs(U[n] - restrict(U[2 * n]))) for n in (16, 32, 64)]
+    orders = np.log2(np.array(e[:-1]) / np.array(e[1:]))
+    print(f"autoconvergencia: errores {e}, ordenes {orders}")
+    assert orders[-1] > 1.8, f"errores={e}, ordenes={orders}"

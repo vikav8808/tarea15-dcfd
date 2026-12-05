@@ -21714,14 +21714,5 @@
    "loss_per_energy": 0.0029110932570275546
   }
  ],
- "hessian": {
-  "eig_max": 0.18282819009063567,
-  "eig_min": 2.8416984282238635e-07,
-  "cond": 643376.4690678599,
-  "n_eig_below_1em4": 73,
-  "error_fraction_in_eig_below_1em4": 0.9151293666103902,
-  "least_visible_fraction_k_ge_8": 0.9997919800290472,
-  "quadratic_model_loss": 2.9717288340985977e-06
- },
  "cfl_final": 0.29938010296371964
 }

@@ -28,7 +28,7 @@ from .solver import cfl_number, simulate, simulate_checkpointed, time_grid
 SCHEME = "split"
 AMP_SCALE, POS_SCALE, WIDTH_SCALE = 0.5, 0.5, 0.1
 
-# enunciado: verdadero (0.5, 0.55, 0.45, 0.10), partida (0.3, 0.45, 0.55, 0.14)
+# partida nominal (valores elegidos por nosotros): verdadero (0.5, 0.55, 0.45, 0.10), partida (0.3, 0.45, 0.55, 0.14)
 PHYS_TRUE = (0.5, 0.55, 0.45, 0.10)
 PHYS_START = (0.3, 0.45, 0.55, 0.14)
 # caja de muestreo de las partidas multiples: (minimo, maximo) fisicos
@@ -80,7 +80,8 @@ def make_problem_a(n=32, t_end=0.2, phys_true=PHYS_TRUE, phys_ref=PHYS_START,
     def loss(theta):
         return misfit(theta) / norm
 
-    return dict(loss=loss, final_state=final_state, theta_true=theta_true,
+    return dict(loss=loss, final_state=final_state,
+                initial_state=lambda theta: pulse_state(theta, n), theta_true=theta_true,
                 theta_ref=theta_ref, n=n, d=d, dt=dt, nsteps=nsteps, norm=norm,
                 limiter=limiter)
 
@@ -109,9 +110,10 @@ def run_adam(loss, x0, lr, iters, record=lambda x: x):
     return x, values, rec
 
 
-def gradient_table(loss, x, hs=10.0 ** np.arange(-2.0, -8.5, -1.0)):
+def gradient_table(loss, x, hs=10.0 ** np.arange(-2.0, -8.25, -0.5)):
     """Gradiente completo AD frente a diferencias finitas centradas.
-    Devuelve (g_ad, filas (h, ||g_ad - g_df|| / ||g_ad||))."""
+    Devuelve (g_ad, filas (h, ||g_ad - g_df|| / ||g_ad||)). El requisito
+    (< 1e-6) se mira en los h de gradcheck.H_REQUIREMENT, no en el mejor."""
     from .gradcheck import fd_gradient
 
     f = jax.jit(loss)
@@ -152,6 +154,24 @@ def converged(theta, theta_true, tol=TOL_CONVERGED):
 def final_cfl(problem, theta):
     U = problem["final_state"](theta)
     return float(cfl_number(U, problem["dt"], problem["d"], problem["d"]))
+
+
+def trajectory_max_cfl(problem, x):
+    """Mayor numero CFL a lo largo de TODA la simulacion que parte de las
+    incognitas x (estado inicial y los nsteps estados siguientes). El paso de
+    tiempo es fijo y se calculo con el estado objetivo, asi que hay que
+    comprobar que los estados que visita el optimizador no lo desbordan."""
+    from .solver import STEPS
+
+    dt, d = problem["dt"], problem["d"]
+    U0 = problem["initial_state"](x)
+
+    def body(U, _):
+        U = STEPS[SCHEME](U, dt, d, d, "periodic", "periodic", 1.4, problem["limiter"])
+        return U, cfl_number(U, dt, d, d)
+
+    _, c = lax.scan(body, U0, None, length=problem["nsteps"])
+    return jnp.maximum(cfl_number(U0, dt, d, d), jnp.max(c))
 
 
 # ------------------------------------------------------------------ problema B
@@ -206,7 +226,7 @@ def make_problem_b(n=32, t_end=0.1, limiter="vanalbada", cfl=0.3,
         return jnp.sqrt(jnp.sum(e * e) / jnp.sum(rho_true * rho_true)), jnp.max(jnp.abs(e))
 
     return dict(loss=loss, misfit_loss=misfit_loss, final_state=final_state,
-                density_error=density_error, rho_true=rho_true, q_start=q_start,
+                initial_state=initial_state, density_error=density_error, rho_true=rho_true, q_start=q_start,
                 n=n, d=d, dt=dt, nsteps=nsteps, norm=norm, limiter=limiter,
                 smooth_weight=smooth_weight)
 
@@ -231,6 +251,38 @@ def solve_b(problem, lr=0.01, iters=1000, schedule="cosine"):
     return dict(q=np.asarray(q), rho=np.exp(np.asarray(q)), loss=np.asarray(losses),
                 misfit=np.asarray(misfit), err_l2=np.asarray(err_l2),
                 err_max=np.asarray(err_max))
+
+
+def solve_b_lbfgs(problem, iters=1000, memory=10):
+    """Problema B con L-BFGS (optax.lbfgs, busqueda lineal de zoom) en vez de
+    Adam, desde la misma partida. Mismo registro que solve_b, mas
+    `linesearch_steps`: evaluaciones de perdida + gradiente de cada iteracion
+    (cada paso de la busqueda lineal es una; Adam hace exactamente una por
+    iteracion). Sirve para separar que parte del error que deja Adam es del
+    optimizador y que parte del mal condicionamiento."""
+    import optax.tree_utils as otu
+
+    loss = problem["loss"]
+    opt = optax.lbfgs(memory_size=memory)
+    value_and_grad = optax.value_and_grad_from_state(loss)
+    record = lambda q: (problem["misfit_loss"](q),) + problem["density_error"](q)
+
+    def body(carry, _):
+        q, state = carry
+        value, grad = value_and_grad(q, state=state)
+        updates, state = opt.update(grad, state, q, value=value, grad=grad, value_fn=loss)
+        return (optax.apply_updates(q, updates), state), (record(q), otu.tree_get(
+            state, "num_linesearch_steps"))
+
+    def run(q0):
+        (q, _), (rec, ls) = lax.scan(body, (q0, opt.init(q0)), None, length=iters)
+        rec = jax.tree.map(lambda a, b: jnp.concatenate([a, b[None]]), rec, record(q))
+        return q, rec, ls
+
+    q, (misfit, err_l2, err_max), ls = jax.jit(run)(problem["q_start"])
+    return dict(q=np.asarray(q), rho=np.exp(np.asarray(q)), misfit=np.asarray(misfit),
+                err_l2=np.asarray(err_l2), err_max=np.asarray(err_max),
+                linesearch_steps=np.asarray(ls))
 
 
 def error_spectrum(err):
@@ -268,17 +320,47 @@ def mode_sensitivity(problem, modes, amp=1e-3):
 
 
 
+# Umbral de "direccion poco visible", relativo al autovalor maximo del hessiano
+# (asi no depende de la normalizacion de la perdida ni de la malla). El
+# principal, 1e-3, se fijo antes de ver el resultado; se informa siempre de los
+# tres valores de LOW_EIG_REL_TABLE.
+LOW_EIG_REL = 1e-3
+LOW_EIG_REL_TABLE = (1e-2, 1e-3, 1e-4)
+
+
 def hessian_spectrum(problem):
-    """Autovalores y autovectores del hessiano de la perdida en la solucion
-    verdadera, H = J^T J / norma, con J = d U(T) / d q (jacobiano completo,
-    modo directo). Alli el residuo es 0, asi que H es exacto y cerca de la
-    solucion L(q) ~ (q - q_v)^T H (q - q_v): un autovalor pequeno es una
-    direccion de la densidad inicial que el estado final casi no distingue.
-    Solo para mallas pequenas (J tiene 4 n^2 x n^2 elementos)."""
+    """Autovalores y autovectores (eigh: de menor a mayor) del hessiano de la
+    perdida sin regularizar en la solucion verdadera q_v.
+
+    Con r(q) = U(T; q) - U_obj y L = r.r / norma:
+        grad L = 2 J^T r / norma
+        hess L = 2 J^T J / norma + (2 / norma) sum_i r_i hess(r_i)
+    con J = d U(T) / d q (jacobiano completo, modo directo). En q_v el residuo
+    es 0 y el segundo termino desaparece, asi que H = 2 J^T J / norma es el
+    hessiano exacto (no solo la aproximacion de Gauss-Newton). Cerca de q_v
+        L(q) ~ (1/2) (q - q_v)^T H (q - q_v):
+    un autovalor pequeno es una direccion de la densidad inicial que el estado
+    final casi no distingue. Lejos de q_v, r != 0 y 2 J^T J / norma ya no es
+    el hessiano. Solo para mallas pequenas (J tiene 4 n^2 x n^2 elementos)."""
     n = problem["n"]
     q_true = jnp.log(problem["rho_true"])
     J = np.asarray(jax.jit(jax.jacfwd(problem["final_state"]))(q_true)).reshape(4 * n * n, n * n)
-    return np.linalg.eigh(J.T @ J / problem["norm"])
+    return np.linalg.eigh(2.0 * (J.T @ J) / problem["norm"])
+
+
+def low_eigenvalue_table(w, V, dq, rels=LOW_EIG_REL_TABLE):
+    """Para cada umbral relativo: cuantos autovalores quedan por debajo de
+    rel * lambda_max y que fraccion de |dq|^2 esta en sus autovectores."""
+    c2 = (V.T @ np.asarray(dq).ravel()) ** 2
+    return [dict(rel=float(rel), n_below=int((w < rel * w[-1]).sum()),
+                 error_fraction=float(c2[w < rel * w[-1]].sum() / c2.sum()))
+            for rel in rels]
+
+
+def quadratic_model(w, V, dq):
+    """Prediccion del modelo cuadratico, (1/2) dq^T H dq, con H = V diag(w) V^T."""
+    c = V.T @ np.asarray(dq).ravel()
+    return 0.5 * float(np.sum(w * c * c))
 
 
 # ----------------------------------------------------------------------- coste

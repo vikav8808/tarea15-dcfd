@@ -3,11 +3,26 @@
 Funcional:  L(U0) = sum (U(T; U0) - U_obj)^2 * dx * dy
 Gradiente:  jax.grad (modo inverso) atraviesa los nsteps pasos de lax.scan.
 
-Verificacion por derivada direccional: para una direccion v con |v| = 1,
-    AD:  <grad L, v>
-    DF:  (L(U0 + h v) - L(U0 - h v)) / (2 h)        (centrada, error O(h^2))
-El error de DF tiene forma de V al variar h: truncamiento (h grande) frente
-a redondeo ~ eps_maquina * |L| / h (h pequeno). Se compara en el minimo.
+Verificacion: diferencias finitas centradas,
+    DF:  (L(U0 + h v) - L(U0 - h v)) / (2 h),
+componente a componente (gradiente completo) o a lo largo de una direccion v.
+
+Que h se usa y por que (medido en el estado suave, 16 x 16, van Albada; tabla
+entera en results/gradcheck.json):
+- h > ~1e-6: el error lo dominan unas pocas incognitas cuya perturbacion cruza
+  un cambio de rama del min/max de las velocidades de onda de Davis en HLLC
+  (el esquema es derivable solo a trozos; ver dcfd.branches). Ahi el error NO
+  baja como h^2: se queda en una meseta hasta que h es menor que la distancia
+  al cambio de rama.
+- h < ~1e-7: domina el redondeo (el error crece como 1 / h).
+- El requisito de la tarea (error del gradiente completo < 1e-6) se comprueba
+  en los tres h de H_REQUIREMENT = (1e-6, 3.16e-7, 1e-7), sin escoger el mejor.
+
+Estos h se eligieron DESPUES de ver los datos. El primer criterio, fijado de
+antemano, era H_CUBE = eps_maquina^(1/3) ~ 6.1e-6 (optimo de la diferencia
+centrada si el error de truncamiento fuera O(h^2)): con el NO se cumple el
+requisito (error 2.0e-6 con split, 1.9e-6 con unsplit), porque este esquema
+no tiene error O(h^2). Se conserva en la tabla y en un test que lo documenta.
 """
 import jax
 import jax.numpy as jnp
@@ -15,16 +30,24 @@ import numpy as np
 
 from .solver import simulate, simulate_checkpointed
 
-HS = 10.0 ** np.arange(-2.0, -9.5, -0.5)
+HS = 10.0 ** np.arange(-2.0, -9.5, -0.5)          # barrido ancho, solo para dibujar
+H_REQUIREMENT = (1e-6, float(10.0 ** -6.5), 1e-7)  # donde se exige el requisito
+H_CUBE = float(np.finfo(float).eps ** (1.0 / 3.0))  # primer criterio: no se cumple
+H_SQRT = float(np.sqrt(np.finfo(float).eps))       # solo como fila de la tabla
+H_INTERVAL = tuple(float(h) for h in 10.0 ** np.arange(-5.0, -7.25, -0.5))  # 1e-5 ... 1e-7
+H_TABLE = tuple(sorted(set(H_INTERVAL) | {H_CUBE, H_SQRT, float(10.0 ** -7.5), 1e-8,
+                                           float(10.0 ** -8.5)}, reverse=True))
 
 
-def make_loss(target, dt, nsteps, dx, dy, checkpoint=False, **solver_kw):
+def make_loss(target, dt, nsteps, dx, dy, checkpoint=False, n_inner=None, **solver_kw):
     """Devuelve L(U0), compilada con jit. Con checkpoint=True el bucle
-    temporal usa simulate_checkpointed (mismo valor, menos memoria al derivar)."""
-    sim = simulate_checkpointed if checkpoint else simulate
-
+    temporal usa simulate_checkpointed (mismo valor, menos memoria al derivar);
+    n_inner fija el tamano del tramo (por defecto ~ sqrt(nsteps))."""
     def loss(U0):
-        U = sim(U0, dt, nsteps, dx, dy, **solver_kw)
+        if checkpoint:
+            U = simulate_checkpointed(U0, dt, nsteps, dx, dy, n_inner=n_inner, **solver_kw)
+        else:
+            U = simulate(U0, dt, nsteps, dx, dy, **solver_kw)
         return jnp.sum((U - target) ** 2) * dx * dy
 
     return jax.jit(loss)
@@ -78,11 +101,39 @@ def fd_gradient(loss, U0, h):
     return g
 
 
-def full_gradient_error(loss, U0, hs=(1e-6, 1e-7)):
-    """min_h ||g_AD - g_DF(h)|| / ||g_AD||  y el gradiente AD."""
+def full_gradient_table(loss, U0, hs=H_TABLE):
+    """Gradiente AD y, para cada h, un dict con
+      error            ||g_AD - g_DF(h)|| / ||g_AD||   (la medida del requisito)
+      median_component mediana de |d_i| / |g_i|, con d = g_DF - g_AD
+      frac_components  fraccion de incognitas con |d_i| / |g_i| < 1e-6
+      top20_fraction   parte de ||d||^2 que llevan las 20 peores incognitas
+      max_component    max |d_i| / ||g_AD||
+    Cada h cuesta 2 simulaciones por incognita."""
     g = np.asarray(jax.grad(loss)(U0))
-    errs = [np.linalg.norm(g - fd_gradient(loss, U0, h)) / np.linalg.norm(g) for h in hs]
-    return min(errs), g
+    norm = np.linalg.norm(g)
+    rows = []
+    for h in hs:
+        d = np.abs(fd_gradient(loss, U0, float(h)) - g).ravel()
+        rel = d / np.abs(g).ravel()
+        d2 = np.sort(d * d)[::-1]
+        rows.append(dict(h=float(h), error=float(np.linalg.norm(d) / norm),
+                         median_component=float(np.median(rel)),
+                         frac_components=float(np.mean(rel < 1e-6)),
+                         top20_fraction=float(d2[:20].sum() / d2.sum()),
+                         max_component=float(d.max() / norm)))
+    return g, rows
+
+
+def full_gradient_error(loss, U0, h):
+    """||g_AD - g_DF(h)|| / ||g_AD|| para UN h dado, y el gradiente AD."""
+    g, rows = full_gradient_table(loss, U0, hs=(h,))
+    return rows[0]["error"], g
+
+
+def directional_errors(loss, U0, v, hs=H_INTERVAL):
+    """Filas (h, error relativo de la derivada direccional) para cada h."""
+    _, table = gradient_check(loss, U0, v, hs=hs)
+    return table[:, [0, 2]]
 
 
 def gradient_check(loss, U0, v, hs=HS):
