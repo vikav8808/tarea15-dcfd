@@ -847,3 +847,52 @@ Predicciones de G2.1:
 - Error de planificacion ya anotado (vmap): los barridos se lanzan como simulaciones
   sueltas en 8 hilos (8 simulaciones en 1.6 s frente a 8.6 s en serie; resultados
   identicos bit a bit en rho_c).
+
+Medido (G2.2, `python run_all.py giro_grad_fuerte`, 346 s, `results/giro_grad.json`, bloque
+`fuerte`; E_tot = 0.8, T_p = 0.45, K = 36, 2480 pasos; gradiente completo de las 36
+incognitas, con checkpointing):
+
+| h | theta uniforme | mejor cuadrado (con un 1 % repartido) |
+|---|---|---|
+| 1e-2 | 1.1e-2 | 4.7e-4 |
+| 1e-3 | 1.9e-4 | 8.6e-5 |
+| 1e-4 | 2.0e-6 | 1.3e-7 |
+| 1e-5 | 3.9e-8 | 6.0e-8 |
+| 1e-6 | 7.7e-8 | 7.6e-7 |
+
+- Ventana de h (de los cinco medidos) con error < 1e-6: 1e-5 y 1e-6 con theta uniforme;
+  1e-4, 1e-5 y 1e-6 con el mejor cuadrado. No se han medido h menores que 1e-6.
+- Modo inverso frente a modo directo (sin h): 6.5e-15 (uniforme) y 1.7e-14 (cuadrado).
+- Suma de las componentes / mayor componente: -2.5e-16 y -4.3e-14.
+- Tiempo: gradiente con checkpointing 7.30 s, simulacion 0.773 s (cociente 9.4). Sin
+  checkpointing harian falta ~12 GB (estimacion con 157 estados por paso; el equipo tiene
+  7 GB libres): no se mide. En el caso debil (640 pasos), donde si cabe: 1.89 s con
+  checkpointing y 2.29 s sin el. Se usa el gradiente con checkpointing.
+- Error de proceso de Claude: esta medida se lanzo SIN escribir antes su prediccion (la
+  regla es prediccion escrita antes de cada medida). No hay prediccion previa de G2.2; no
+  se reconstruye una despues de ver los numeros.
+- La partida "mejor cuadrado" no es el cuadrado exacto: lleva un 1 % de la energia
+  repartido por igual entre los 36 intervalos. Con el cuadrado exacto el softmax esta
+  saturado y el gradiente respecto a los intervalos apagados es nulo.
+
+### G2.3 Optimizacion del pulso fuerte (configuracion y predicciones, antes de lanzar)
+- Metodo: L-BFGS (optax.lbfgs, memoria 10, busqueda lineal de zoom), partidas en serie:
+  mejor cuadrado, uniforme, rampa, aleatoria. Presupuesto: 75 min (4500 s) en total,
+  1125 s por partida. Con 7.3 s por gradiente, ~1.1 evaluaciones por iteracion y 0.8 s de
+  la simulacion de control de cada iteracion (~9 s por iteracion): 110 iteraciones por
+  partida, fijadas ahora. Si una partida agota su parte del presupuesto, se corta.
+- Plan B (decidido en la revision): si la busqueda lineal pasa de 5 evaluaciones por
+  iteracion de media o la perdida no baja en 10 iteraciones, Adam (paso 0.05) desde el
+  mejor cuadrado y desde uniforme con el presupuesto que quede.
+- Prediccion, forma: SI, rampa creciente. Potencia nula al principio, un tramo activo
+  que acaba entre los intervalos 22 y 26, potencia creciente dentro del tramo y maximo
+  al final (centro de energia del tramo activo > 0.5): primero una compresion debil y
+  despues ondas mas fuertes que la alcanzan cerca del centro.
+- Prediccion, numeros: rho_c del optimo entre 2.8 y 3.3 (mejor cuadrado: 2.468); s_c
+  entre 1.03 y 1.06 (mejor cuadrado: 1.072). Criterio de exito (mas densidad y menos
+  entropia que el mejor cuadrado): se cumple.
+- Prediccion, partidas: cuadrado, uniforme y rampa acaban a menos de un 2 % entre si en
+  rho_c, pero NO en el mismo pulso (diferencias de fraccion > 0.01): 110 iteraciones no
+  bastan para converger. La aleatoria, peor o igual.
+- Prediccion, metodo: menos de 2 evaluaciones por iteracion de media; no hace falta el
+  plan B. CFL maximo del optimo < 0.4.

@@ -1545,6 +1545,220 @@ def compute_giro_grad_fuerte():
             print(f"     h = {r['h']:.0e}  error = {r['error']:.3e}")
 
 
+# G2.3: L-BFGS en serie desde cuatro partidas. Presupuesto de calculo: 75 min en total.
+# Las iteraciones por partida se fijan ANTES de lanzar, con el tiempo de un gradiente
+# medido en G2.2 (ver report/claude_log.md).
+GIRO_LBFGS = dict(budget_s=4500.0, memory=10, iters_per_start=110)
+GIRO_PLAN_B = dict(max_mean_linesearch=5.0, stall_iters=10, adam_lr=0.05)
+
+
+_GIRO_STEP_CACHE = {}
+
+
+def _giro_optimize(pr, loss, summary_fn, theta0, method, iters, budget_s):
+    """Optimiza desde theta0 con L-BFGS (optax.lbfgs, busqueda lineal de zoom) o
+    con Adam, iteracion a iteracion (un paso compilado por iteracion), hasta
+    `iters` iteraciones o hasta agotar `budget_s`. Despues de cada iteracion se
+    simula el punto nuevo con diagnosticos (rho_c, s_c, CFL maximo, minimos).
+    Con L-BFGS se para tambien si se cumple el criterio del plan B."""
+    import time
+
+    import jax
+    import jax.numpy as jnp
+    import optax
+    import optax.tree_utils as otu
+
+    if method in _GIRO_STEP_CACHE:
+        opt, step = _GIRO_STEP_CACHE[method]
+    elif method == "lbfgs":
+        opt = optax.lbfgs(memory_size=GIRO_LBFGS["memory"])
+        value_and_grad = optax.value_and_grad_from_state(loss)
+
+        @jax.jit
+        def step(theta, state):
+            value, grad = value_and_grad(theta, state=state)
+            updates, state = opt.update(grad, state, theta, value=value, grad=grad, value_fn=loss)
+            return optax.apply_updates(theta, updates), state, value, otu.tree_get(state, "num_linesearch_steps")
+    else:
+        opt = optax.adam(GIRO_PLAN_B["adam_lr"])
+        value_and_grad = jax.value_and_grad(loss)
+
+        @jax.jit
+        def step(theta, state):
+            value, grad = value_and_grad(theta)
+            updates, state = opt.update(grad, state, theta)
+            return optax.apply_updates(theta, updates), state, value, 1
+
+    _GIRO_STEP_CACHE[method] = (opt, step)   # un solo paso compilado por metodo y proceso
+    theta = jnp.asarray(theta0)
+    state = opt.init(theta)
+    step(theta, state)                       # compilacion fuera del tiempo medido
+    first = {k: float(v) for k, v in summary_fn(theta).items()}
+    rec = dict(method=method, loss=[], linesearch_steps=[], seconds=[],
+               rho_c=[first["rho_c"]], s_c=[first["s_c"]], cfl_max=[first["cfl_max"]],
+               rho_min=[first["rho_min"]], p_min=[first["p_min"]])
+    stop = "iteraciones"
+    t0 = time.perf_counter()
+    for it in range(iters):
+        theta, state, value, ls = step(theta, state)
+        s = {k: float(v) for k, v in summary_fn(theta).items()}
+        rec["loss"].append(float(value))
+        rec["linesearch_steps"].append(int(ls))
+        rec["seconds"].append(time.perf_counter() - t0)
+        for k in ("rho_c", "s_c", "cfl_max", "rho_min", "p_min"):
+            rec[k].append(s[k])
+        if not np.isfinite(s["rho_c"]):
+            stop = "valor no finito"
+            break
+        if method == "lbfgs" and it + 1 >= GIRO_PLAN_B["stall_iters"]:
+            if np.mean(rec["linesearch_steps"]) > GIRO_PLAN_B["max_mean_linesearch"]:
+                stop = "plan B: mas de 5 evaluaciones por iteracion de media"
+                break
+            if rec["rho_c"][-1] <= rec["rho_c"][-1 - GIRO_PLAN_B["stall_iters"]]:
+                stop = "plan B: la perdida no baja en 10 iteraciones"
+                break
+        if rec["seconds"][-1] > budget_s:
+            stop = "presupuesto de tiempo"
+            break
+    rec.update(stop=stop, iterations=len(rec["loss"]), evaluations=int(np.sum(rec["linesearch_steps"])),
+               theta=np.asarray(theta).tolist(),
+               fractions=np.asarray(jax.nn.softmax(theta)).tolist(),
+               rho_c_final=rec["rho_c"][-1], s_c_final=rec["s_c"][-1],
+               cfl_max_final=rec["cfl_max"][-1], rho_min_final=rec["rho_min"][-1],
+               p_min_final=rec["p_min"][-1],
+               cfl_max_along=float(np.nanmax(rec["cfl_max"])), rho_min_along=float(np.nanmin(rec["rho_min"])))
+    return rec
+
+
+def _giro_shape(fractions, threshold=1e-3):
+    """Forma del pulso: intervalos activos (fraccion > threshold), intervalo del
+    maximo y si la potencia crece dentro del tramo activo."""
+    f = np.asarray(fractions)
+    active = np.nonzero(f > threshold)[0]
+    seg = f[active[0]:active[-1] + 1]
+    steps = np.diff(seg)
+    return dict(first_active=int(active[0]) + 1, last_active=int(active[-1]) + 1, n_active=int(len(active)),
+                max_interval=int(np.argmax(f)) + 1, max_fraction=float(f.max()),
+                energy_in_active_window=float(seg.sum()),
+                n_increases=int((steps > 0).sum()), n_decreases=int((steps < 0).sum()),
+                max_is_last_active=bool(np.argmax(f) == active[-1]),
+                # centro de energia del tramo activo, de 0 (principio) a 1 (final)
+                energy_centroid=float(np.sum(seg * np.linspace(0.0, 1.0, len(seg))) / seg.sum())
+                if len(seg) > 1 else 0.5)
+
+
+def compute_giro_fuerte():
+    """G2.3: optimizacion del pulso fuerte desde cuatro partidas, en serie, con
+    L-BFGS (plan B: Adam desde el mejor cuadrado y desde uniforme)."""
+    import time
+
+    import jax
+
+    from dcfd import drive, shock
+
+    if GIRO_LBFGS["iters_per_start"] is None:
+        sys.exit("fija antes GIRO_LBFGS['iters_per_start'] con el tiempo medido en G2.2")
+    t_start = time.perf_counter()
+    pr, row = _giro_strong_problem()
+    K = pr["n_intervals"]
+    scale = drive.uniform_scale(pr)
+    loss = drive.make_loss(pr, scale)
+    summary_fn = jax.jit(lambda th: drive.summary(drive.simulate_history(pr, th)[1]))
+    rows_fn = jax.jit(lambda th: drive.simulate_history(pr, th, rows=True)[1])
+    starts = _giro_starts(pr, row)
+    budget = GIRO_LBFGS["budget_s"]
+    out = dict(e_tot=pr["e_tot"], nsteps=pr["nsteps"], dt=pr["dt"], n_intervals=K, t_pulse=pr["t_pulse"],
+               t_end=pr["t_end"], gamma=pr["gamma"], scale=scale, settings=dict(GIRO_LBFGS, **GIRO_PLAN_B),
+               square_spread=GIRO_SQUARE_SPREAD, interval_edges=(np.arange(K + 1) * pr["steps_per_interval"]
+                                                                * pr["dt"]).tolist(),
+               x=pr["x"].tolist(), runs={}, order=list(starts))
+    plan_b = False
+    for i, (name, theta0) in enumerate(starts.items()):
+        left = budget - (time.perf_counter() - t_start)
+        if left < 60.0:
+            out["runs"][name] = dict(skipped="sin presupuesto")
+            print(f"   partida {name}: no se lanza, presupuesto agotado")
+            continue
+        r = _giro_optimize(pr, loss, summary_fn, theta0, "lbfgs", GIRO_LBFGS["iters_per_start"],
+                           left / (len(starts) - i))
+        r["start_fractions"] = np.asarray(jax.nn.softmax(np.asarray(theta0))).tolist()
+        r["shape"] = _giro_shape(r["fractions"])
+        out["runs"][name] = r
+        print(f"   partida {name} (L-BFGS): {r['iterations']} iteraciones, {r['evaluations']} evaluaciones, "
+              f"{r['seconds'][-1]:.0f} s, parada: {r['stop']}; rho_c {r['rho_c'][0]:.4f} -> "
+              f"{r['rho_c_final']:.4f}, s_c {r['s_c_final']:.4f}, CFL maximo {r['cfl_max_final']:.3f} "
+              f"(en el camino {r['cfl_max_along']:.3f}), rho minima {r['rho_min_final']:.4f}", flush=True)
+        if r["stop"].startswith("plan B"):
+            plan_b = True
+            break
+    out["plan_b"] = plan_b
+    if plan_b:   # Adam desde el mejor cuadrado y desde uniforme, con el presupuesto que quede
+        for i, name in enumerate(("cuadrado", "uniforme")):
+            left = budget - (time.perf_counter() - t_start)
+            if left < 60.0:
+                continue
+            r = _giro_optimize(pr, loss, summary_fn, starts[name], "adam", 10 ** 6, left / (2 - i))
+            r["shape"] = _giro_shape(r["fractions"])
+            out["runs"][name + "_adam"] = r
+            print(f"   plan B, {name} (Adam): {r['iterations']} iteraciones, {r['seconds'][-1]:.0f} s; "
+                  f"rho_c {r['rho_c'][0]:.4f} -> {r['rho_c_final']:.4f}, s_c {r['s_c_final']:.4f}", flush=True)
+    out["optimization_seconds"] = time.perf_counter() - t_start
+
+    # comparacion: mejor partida admisible frente al mejor cuadrado y a Rankine-Hugoniot
+    done = {k: v for k, v in out["runs"].items() if "rho_c_final" in v}
+    ok = {k: v for k, v in done.items() if v["cfl_max_final"] <= drive.CFL_WARNING
+          and v["rho_min_final"] > 0.0 and v["p_min_final"] > 0.0 and np.isfinite(v["rho_c_final"])}
+    best = max(ok, key=lambda k: ok[k]["rho_c_final"])
+    names = list(done)
+    out["same_pulse"] = dict(
+        rho_c={k: done[k]["rho_c_final"] for k in names},
+        max_fraction_difference={f"{a}-{b}": float(np.abs(np.array(done[a]["fractions"])
+                                                          - np.array(done[b]["fractions"])).max())
+                                 for i, a in enumerate(names) for b in names[i + 1:]})
+    theta_sq = drive.theta_from_fractions(np.asarray(
+        ((np.arange(K) >= row["best_start"] - 1) & (np.arange(K) < row["best_start"] - 1 + row["best_length"]))
+        / row["best_length"]))
+    h_opt = rows_fn(np.asarray(done[best]["theta"]))
+    h_sq = rows_fn(theta_sq)
+    sh_opt, sh_sq = _giro_shock(pr, h_opt, pr["e_tot"]), _giro_shock(pr, h_sq, pr["e_tot"])
+    gamma = pr["gamma"]
+    out["best"] = best
+    out["comparison"] = dict(
+        optimum=dict(rho_c=done[best]["rho_c_final"], s_c=done[best]["s_c_final"], shock=sh_opt,
+                     zones=_giro_zones(pr, h_opt), shape=done[best]["shape"]),
+        square=dict(start=row["best_start"], length=row["best_length"], rho_c=float(h_sq["rho_c"][-1]),
+                    s_c=float(h_sq["s_c"][-1]), shock=sh_sq),
+        limits=dict(single_shock_mach_infinity=float(shock.density_ratio(1e8, gamma)),
+                    reflected_mach_infinity=float(shock.reflected_ratios(1e8, gamma)[0])),
+        rho_c_gain=done[best]["rho_c_final"] / float(h_sq["rho_c"][-1]) - 1.0,
+        success_more_density=bool(done[best]["rho_c_final"] > float(h_sq["rho_c"][-1])),
+        success_less_entropy=bool(done[best]["s_c_final"] < float(h_sq["s_c"][-1])))
+    out["comparison"]["success"] = bool(out["comparison"]["success_more_density"]
+                                        and out["comparison"]["success_less_entropy"])
+    skip_t, skip_xt = 2, 10
+    out["history"] = dict(
+        t=((np.arange(pr["nsteps"]) + 1) * pr["dt"])[skip_t - 1::skip_t].tolist(), xt_skip=skip_xt,
+        **{f"{q}_{name}": np.asarray(h[q])[skip_t - 1::skip_t].tolist()
+           for name, h in (("optimo", h_opt), ("cuadrado", h_sq)) for q in ("rho_c", "s_c")},
+        **{f"p_row_{name}": np.round(np.asarray(h["p_row"])[skip_xt - 1::skip_xt], 6).tolist()
+           for name, h in (("optimo", h_opt), ("cuadrado", h_sq))})
+    out["seconds"] = time.perf_counter() - t_start
+    _dump("giro_fuerte.json", out)
+    c = out["comparison"]
+    print(f"   mejor partida: {best}. rho_c {c['optimum']['rho_c']:.4f} frente a {c['square']['rho_c']:.4f} del "
+          f"mejor cuadrado ({c['rho_c_gain']:+.2%}); s_c {c['optimum']['s_c']:.4f} frente a {c['square']['s_c']:.4f}; "
+          f"criterio de exito: {c['success']}")
+    for name, sh in (("optimo", sh_opt), ("cuadrado", sh_sq)):
+        if "mach" in sh:
+            print(f"   {name}: Mach del choque de cabeza al llegar al centro {sh['mach']:.3f} (llegada "
+                  f"{sh['t_arrival']:.4f}); Rankine-Hugoniot de ese Mach: un choque {sh['rho2_rankine_hugoniot']:.3f}, "
+                  f"con reflexion {sh['rho_reflected_rankine_hugoniot']:.3f} (s = {sh['s_reflected_rankine_hugoniot']:.4f})")
+        else:
+            print(f"   {name}: no se detecta frente entre x = 0.38 y 0.46")
+    print(f"   diferencia maxima de fracciones entre partidas: {out['same_pulse']['max_fraction_difference']}")
+    print(f"   forma del optimo: {c['optimum']['shape']}")
+
+
 def _no_plot():
     pass
 
@@ -1590,6 +1804,7 @@ PARTS = {
     "giro_barrido": ("giro", compute_giro_barrido, _no_plot, "giro_barrido.json"),
     "giro_grad_fuerte": ("giro", compute_giro_grad_fuerte, _no_plot,
                          "giro_grad.json (necesita giro_barrido.json)"),
+    "giro_fuerte": ("giro", compute_giro_fuerte, _no_plot, "giro_fuerte.json (necesita giro_barrido.json)"),
 }
 
 
