@@ -2134,6 +2134,54 @@ def compute_giro_debil_512():
           f"CFL maximo en 512: {out['nx512']['cfl_max']:.4f}")
 
 
+GIRO_RESTART = dict(mix=0.01, budget_s=900.0)   # limite de 20 min con compilacion y diagnosticos
+
+
+def compute_giro_reinicio():
+    """Decision 2 (opcional): L-BFGS reiniciado desde su punto final de G2.3
+    mezclado con un 1 % de energia uniforme. Vuelve a subir?"""
+    import time
+
+    import jax
+
+    from dcfd import drive
+
+    t_start = time.perf_counter()
+    pr, _ = _giro_strong_problem()
+    base = _load("giro_fuerte.json")
+    K = pr["n_intervals"]
+    old = base["runs"]["cuadrado"]
+    mix = GIRO_RESTART["mix"]
+    start = (1.0 - mix) * np.asarray(old["fractions"]) + mix / K
+    loss = drive.make_loss(pr, base["scale"])
+    summary_fn = jax.jit(lambda th: drive.summary(drive.simulate_history(pr, th)[1]))
+    r = _giro_optimize(pr, loss, summary_fn, np.log(start), "lbfgs", GIRO_LBFGS["iters_per_start"],
+                       GIRO_RESTART["budget_s"])
+    r["start_fractions"] = start.tolist()
+    r["shape"] = _giro_shape(r["fractions"])
+    drive.check_physical(dict(cfl_max=r["cfl_max_along"], rho_min=r["rho_min_along"],
+                              p_min=min(r["p_min"])), "giro_reinicio, a lo largo de la optimizacion")
+    grad_fn = jax.jit(jax.grad(lambda p_k: drive.central_density_of_power(pr, p_k)))
+    out = dict(e_tot=pr["e_tot"], settings=dict(GIRO_RESTART, **GIRO_LBFGS), rho_c_before=old["rho_c_final"],
+               s_c_before=old["s_c_final"], run=r, simplex=_giro_simplex_conditions(pr, grad_fn, r["fractions"]),
+               max_fraction_difference={k: float(np.abs(np.array(v["fractions"]) - np.array(r["fractions"])).max())
+                                        for k, v in base["runs"].items() if "fractions" in v},
+               seconds=time.perf_counter() - t_start)
+    _dump("giro_reinicio.json", out)
+    c = out["simplex"]
+    print(f"   L-BFGS reiniciado: {r['iterations']} iteraciones, {r['evaluations']} evaluaciones, "
+          f"{r['seconds'][-1]:.0f} s, parada: {r['stop']}; rho_c antes de mezclar {old['rho_c_final']:.4f}, "
+          f"con la mezcla {r['rho_c'][0]:.4f}, final {r['rho_c_final']:.4f}; s_c {r['s_c_final']:.4f}; CFL maximo "
+          f"final {r['cfl_max_final']:.3f}, en el camino {r['cfl_max_along']:.3f}; rho minima en el camino "
+          f"{r['rho_min_along']:.4f}")
+    print(f"   forma: {r['shape']}")
+    print(f"   simplex: activos {c['active']}; apagados por encima de lambda: {c['inactive_above_multiplier']} "
+          f"(mayor exceso {c['max_inactive_excess_over_multiplier']:+.1%} en el {c['max_inactive_interval']}); "
+          f"dispersion entre activos {c['active_spread_over_multiplier']:.1e} de lambda; optimo del simplex: "
+          f"{c['is_simplex_optimum']}")
+    print(f"   distancia maxima de fracciones a los otros puntos: {out['max_fraction_difference']}")
+
+
 GROUPS = {
     "validacion": "validacion del solver (paso 1)",
     "gradiente": "gradiente con jax.grad frente a diferencias finitas (paso 2)",
@@ -2180,6 +2228,7 @@ PARTS = {
                    "giro_fuerte_rampa.json, giro_fuerte_rampa.png (necesita giro_fuerte.json)"),
     "giro_refino": ("giro", compute_giro_refino, _no_plot, "giro_refino.json"),
     "giro_debil_512": ("giro", compute_giro_debil_512, _no_plot, "giro_debil_512.json (necesita giro_debil.json)"),
+    "giro_reinicio": ("giro", compute_giro_reinicio, _no_plot, "giro_reinicio.json (necesita giro_fuerte.json)"),
 }
 
 
