@@ -1609,7 +1609,10 @@ def compute_giro_grad_fuerte():
 # Las iteraciones por partida se fijan ANTES de lanzar, con el tiempo de un gradiente
 # medido en G2.2 (ver report/claude_log.md).
 GIRO_LBFGS = dict(budget_s=4500.0, memory=10, iters_per_start=110)
-GIRO_PLAN_B = dict(max_mean_linesearch=5.0, stall_iters=10, adam_lr=0.05)
+# adam_iters: numero fijo de iteraciones de Adam (decision del 2026-12-06). Las
+# ejecuciones guardadas en giro_fuerte.json son anteriores y se cortaron con el reloj
+# (presupuesto de 4500 s): 211 iteraciones desde el mejor cuadrado y 207 desde uniforme.
+GIRO_PLAN_B = dict(max_mean_linesearch=5.0, stall_iters=10, adam_lr=0.05, adam_iters=211)
 
 
 _GIRO_STEP_CACHE = {}
@@ -1752,12 +1755,10 @@ def compute_giro_fuerte():
             plan_b = True
             break
     out["plan_b"] = plan_b
-    if plan_b:   # Adam desde el mejor cuadrado y desde uniforme, con el presupuesto que quede
-        for i, name in enumerate(("cuadrado", "uniforme")):
-            left = budget - (time.perf_counter() - t_start)
-            if left < 60.0:
-                continue
-            r = _giro_optimize(pr, loss, summary_fn, starts[name], "adam", 10 ** 6, left / (2 - i))
+    if plan_b:   # Adam desde el mejor cuadrado y desde uniforme, iteraciones fijas (sin reloj)
+        for name in ("cuadrado", "uniforme"):
+            r = _giro_optimize(pr, loss, summary_fn, starts[name], "adam", GIRO_PLAN_B["adam_iters"],
+                               float("inf"))
             r["shape"] = _giro_shape(r["fractions"])
             out["runs"][name + "_adam"] = r
             print(f"   plan B, {name} (Adam): {r['iterations']} iteraciones, {r['seconds'][-1]:.0f} s; "
@@ -1946,7 +1947,7 @@ def compute_giro_simplex():
     _dump("giro_simplex.json", out)
 
 
-GIRO_RAMP = dict(iters=211, budget_s=2300.0)   # las iteraciones de Adam desde el mejor cuadrado
+GIRO_RAMP = dict(iters=211)   # las iteraciones de Adam desde el mejor cuadrado; sin corte por reloj
 
 
 def compute_giro_rampa():
@@ -1965,7 +1966,7 @@ def compute_giro_rampa():
     summary_fn = jax.jit(lambda th: drive.summary(drive.simulate_history(pr, th)[1]))
     rows_fn = jax.jit(lambda th: drive.simulate_history(pr, th, rows=True)[1])
     r = _giro_optimize(pr, loss, summary_fn, _giro_starts(pr, row)["rampa"], "adam",
-                       GIRO_RAMP["iters"], GIRO_RAMP["budget_s"])
+                       GIRO_RAMP["iters"], float("inf"))
     r["start_fractions"] = np.asarray(jax.nn.softmax(_giro_starts(pr, row)["rampa"])).tolist()
     r["shape"] = _giro_shape(r["fractions"])
     drive.check_physical(dict(cfl_max=r["cfl_max_along"], rho_min=r["rho_min_along"],
@@ -2085,6 +2086,54 @@ def _no_plot():
 
 # Partes por grupos. Cada parte: (calculo, dibujo, que genera en results/).
 # Tiempos de la ejecucion completa del 2026-12-05 (portatil enchufado, CPU).
+def compute_giro_debil_512():
+    """Decision 3: los 24 G_k del caso debil (toda la energia en un intervalo
+    cada vez) con nx = 512 y el mismo CFL, frente a los de la malla de 256."""
+    import jax
+
+    from dcfd import drive
+
+    nx = 512
+    pr = drive.make_problem(GIRO_E_WEAK, nx=nx, nsteps=640 * nx // 256)
+    K = pr["n_intervals"]
+    summary_fn = jax.jit(lambda th: drive.summary(drive.simulate_history(pr, th)[1]))
+    thetas = drive.theta_from_fractions(np.eye(K))
+    res = _giro_many(summary_fn, [(thetas[k],) for k in range(K)])
+    single = {q: np.array([float(r[q]) for r in res]) for q in ("rho_c", "cfl_max", "rho_min", "p_min")}
+    drive.check_physical(single, "giro_debil_512, un intervalo")
+    centers = (np.arange(K) + 0.5) * pr["steps_per_interval"] * pr["dt"]
+
+    def block(G):
+        G = np.asarray(G)
+        order = np.argsort(G)[::-1]
+        i = int(order[0])
+        # maximo de la parabola por los tres G_k de alrededor (interpolacion entre
+        # medias de intervalo, no el instante optimo de un pulso instantaneo)
+        a2, a1, _ = np.polyfit(centers[i - 1:i + 2], G[i - 1:i + 2], 2)
+        return dict(G=G.tolist(), argmax_interval=i + 1, second_interval=int(order[1]) + 1,
+                    ratio_first_second=float(G[order[0]] / G[order[1]]), G_10_over_G_9=float(G[9] / G[8]),
+                    parabola_peak=float(-a1 / (2.0 * a2)))
+
+    old = _load("giro_debil.json")
+    out = dict(e_tot=GIRO_E_WEAK, n_intervals=K, interval_centers=centers.tolist(),
+               nx512=dict(nx=nx, nsteps=pr["nsteps"], dt=pr["dt"], steps_per_interval=pr["steps_per_interval"],
+                          cfl_max=float(single["cfl_max"].max()), **block(single["rho_c"] - 1.0)),
+               nx256=dict(nx=old["nx"], nsteps=old["nsteps"], dt=old["dt"],
+                          steps_per_interval=old["steps_per_interval"], **block(old["G"])))
+    g5, g2 = np.array(out["nx512"]["G"]), np.array(out["nx256"]["G"])
+    out["max_relative_difference_G"] = float(np.abs(g5 - g2).max() / g2.max())
+    _dump("giro_debil_512.json", out)
+    for name in ("nx256", "nx512"):
+        b = out[name]
+        print(f"   {name}: {b['nsteps']} pasos; argmax de G_k en el intervalo {b['argmax_interval']}, segundo el "
+              f"{b['second_interval']}; G_10 / G_9 = {b['G_10_over_G_9']:.4f}; maximo de la parabola por los "
+              f"tres G_k de alrededor en t = {b['parabola_peak']:.4f}")
+    print(f"   intervalos 8 a 12, nx = 256: {['%.4e' % v for v in g2[7:12]]}")
+    print(f"   intervalos 8 a 12, nx = 512: {['%.4e' % v for v in g5[7:12]]}")
+    print(f"   diferencia maxima entre mallas, relativa al mayor G_k: {out['max_relative_difference_G']:.2e}; "
+          f"CFL maximo en 512: {out['nx512']['cfl_max']:.4f}")
+
+
 GROUPS = {
     "validacion": "validacion del solver (paso 1)",
     "gradiente": "gradiente con jax.grad frente a diferencias finitas (paso 2)",
@@ -2130,6 +2179,7 @@ PARTS = {
     "giro_rampa": ("giro", compute_giro_rampa, plot_giro_rampa,
                    "giro_fuerte_rampa.json, giro_fuerte_rampa.png (necesita giro_fuerte.json)"),
     "giro_refino": ("giro", compute_giro_refino, _no_plot, "giro_refino.json"),
+    "giro_debil_512": ("giro", compute_giro_debil_512, _no_plot, "giro_debil_512.json (necesita giro_debil.json)"),
 }
 
 
@@ -2149,26 +2199,25 @@ def _list_parts():
                 print(f"    {name:20s} {files}")
 
 
-if __name__ == "__main__":
+def _run(names, redraw_only=(), plots_only=False):
+    """Calcula y dibuja las partes de `names`; las de `redraw_only` solo se
+    redibujan desde results/ y, si falta su fichero, se avisa y se sigue."""
     import time
 
-    args = sys.argv[1:]
-    if "--lista" in args:
-        _list_parts()
-        sys.exit(0)
-    plots_only = "--solo-figuras" in args
-    for a in args:
-        if a.startswith("--sufijo="):
-            SUFFIX = a.split("=", 1)[1]
-    names = _expand([a for a in args if not a.startswith("--")]) or list(PARTS)
-    unknown = [n for n in names if n not in PARTS]
-    if unknown:
-        sys.exit(f"partes desconocidas: {unknown}; disponibles: {list(PARTS)}; "
-                 f"grupos: {list(GROUPS)}")
     t_start = time.perf_counter()
     for name in names:
         group, compute, plot, _ = PARTS[name]
         t0 = time.perf_counter()
+        if name in redraw_only:
+            if plot is _no_plot:
+                continue
+            try:
+                print("dibujando", name, "(sin recalcular)", flush=True)
+                plot()
+            except FileNotFoundError as e:
+                print(f"   AVISO: falta {e.filename}; se calcula con 'python run_all.py {name}'. Se sigue.",
+                      flush=True)
+            continue
         if not plots_only:
             print(f"calculando {name} ({group})", flush=True)
             compute()
@@ -2176,3 +2225,23 @@ if __name__ == "__main__":
         plot()
         print(f"   {name}: {time.perf_counter() - t0:.0f} s", flush=True)
     print(f"resultados y figuras en {OUT} ({time.perf_counter() - t_start:.0f} s en total)")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if "--lista" in args:
+        _list_parts()
+        sys.exit(0)
+    for a in args:
+        if a.startswith("--sufijo="):
+            SUFFIX = a.split("=", 1)[1]
+    asked = _expand([a for a in args if not a.startswith("--")])
+    unknown = [n for n in asked if n not in PARTS]
+    if unknown:
+        sys.exit(f"partes desconocidas: {unknown}; disponibles: {list(PARTS)}; "
+                 f"grupos: {list(GROUPS)}")
+    # sin nombres: se calcula la base y el grupo giro solo se redibuja desde results/
+    # (su calculo, unas 2 h 50 min, se pide con "run_all.py giro")
+    _run(asked or list(PARTS),
+         redraw_only=() if asked else {n for n, v in PARTS.items() if v[0] == "giro"},
+         plots_only="--solo-figuras" in args)

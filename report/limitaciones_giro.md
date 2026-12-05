@@ -40,8 +40,13 @@ la distancia máxima de fracciones es 0,45 entre mejor cuadrado y uniforme, 0,41
 mejor cuadrado y rampa y 0,15 entre uniforme y rampa. La partida aleatoria no se ha
 ejecutado, y la rampa y la uniforme no se han probado con L-BFGS.
 
-El «mejor resultado» (ρ_c = 2,592, s_c = 1,0093, +5,0 % sobre el mejor cuadrado) es por
-tanto una cota inferior de lo que se puede conseguir con esta energía, no el óptimo.
+El resultado del caso fuerte (ρ_c = 2,592, s_c = 1,0093, +5,0 % sobre el mejor cuadrado)
+se presenta por tanto como el mejor pulso encontrado: una cota inferior de lo que se puede
+conseguir con esta energía, no el óptimo. No se le dan más iteraciones.
+
+Las ejecuciones guardadas de Adam desde el mejor cuadrado y desde uniforme se cortaron por
+tiempo (presupuesto de 4500 s), no por número de iteraciones: por eso tienen 211 y 207.
+Desde el 2026-12-06 `run_all.py` usa un número fijo (211); no se han repetido.
 
 ## 3. La condición del plan B no distinguía atasco de convergencia
 
@@ -62,11 +67,27 @@ En el punto de L-BFGS (activos 20, 23 y 24) las derivadas de los activos coincid
 gradiente respecto a theta_k lleva el factor s_k y es nulo. La parametrización no deja
 volver a encender un intervalo apagado.
 
+La parametrización se mantiene; esto queda como limitación.
+
+Reinicio de L-BFGS desde ese punto mezclado con un 1 % de energía uniforme
+(`giro_reinicio.json`, 41 iteraciones, 116 evaluaciones, 882 s):
+
+- La mezcla baja ρ_c de 2,5356 a 2,5288. En 15 iteraciones L-BFGS vuelve a 2,5356 y se
+  queda ahí otras 24 (2,53558918 frente a 2,53558916 del punto original).
+- En la iteración 40, tras 19 evaluaciones de la búsqueda lineal, sube a 2,5432
+  (s_c = 1,0294, CFL 0,242): por encima del punto original.
+- En la iteración 41 la búsqueda lineal agota sus 20 evaluaciones y deja ρ_c = 1,9541. El
+  criterio de parada corta ahí. El punto final guardado es ese, no el mejor; el reparto
+  de energía del punto de 2,5432 no se guardó.
+- Conclusión: con un 1 % de energía en los intervalos apagados L-BFGS sale del punto, pero
+  tarda 40 iteraciones y la búsqueda lineal falla a continuación. No se ha medido por qué
+  falla ni hasta dónde subiría.
+
 Los dos puntos de Adam medidos tampoco son óptimos del símplex (ver el punto 2). En el
 de Adam desde el mejor cuadrado ningún intervalo apagado supera a los activos; en el de
 uniforme, cuatro (del 12 al 15, hasta un 23 %).
 
-## 5. Desplazamiento del máximo de G_k en el caso débil: error del esquema, sin orden medido
+## 5. Desplazamiento del máximo en el caso débil: error del esquema, sin orden medido
 
 La estimación a mano del instante óptimo (t* = 0,1127) queda en la frontera entre los
 intervalos 9 y 10 y predecía un empate; lo medido es G_10/G_9 = 1,035, con el máximo de
@@ -93,8 +114,14 @@ una recta a·E_tot + b con a = 0,677 y b = +9,4e-4.
 - Sin medir: el orden y el límite al refinar. Con tres mallas y cocientes distintos no se
   puede decir si tiende a cero; qué parte del esquema lo produce, tampoco. La ventana de
   medida tiene 6, 10 y 20 celdas: en nx = 128 es un 20 % más ancha.
-- Consecuencia: en la malla de 256 el intervalo óptimo del caso débil (el 10 frente al 9)
-  lo decide un error numérico de 1,2 pasos, con intervalos de 16 pasos.
+- El intervalo óptimo no cambia al refinar. Los 24 G_k con nx = 512 y el mismo CFL
+  (`giro_debil_512.json`): máximo en el intervalo 10, segundo el 9, G_10/G_9 = 1,0331
+  (1,0352 con nx = 256). Los G_k cambian hasta un 1,9 % del mayor entre las dos mallas.
+  El caso débil se mantiene en la malla de 256.
+- Sin explicar: la ventaja del intervalo 10 sobre el 9 (3,3 %) casi no depende de la
+  malla, aunque el desplazamiento del máximo de ρ_c sí. La estimación a mano más la
+  amplitud finita dejan el instante óptimo en 0,1135–0,1137, a 1e-3 de la frontera entre
+  los dos intervalos; no se ha medido qué más contribuye.
 
 ## 6. Criterio de admisibilidad del CFL distinto del encargo
 
@@ -170,10 +197,10 @@ la regla de trabajo. No hay predicción previa de G2.2 y no se ha reconstruido d
   (8 simulaciones en 1,6 s frente a 8,6 s en serie, resultados idénticos).
 - **Sin checkpointing el gradiente del caso fuerte no cabe en memoria** (unos 12 GB
   estimados con 157 estados por paso; no medido).
-- **El número de iteraciones de G2.3 depende del reloj.** Las ejecuciones se cortan por
-  presupuesto de tiempo. En la repetición (`*_rerun.json`) Adam desde el mejor cuadrado
-  hizo 210 iteraciones en vez de 211: ρ_c = 2,59181 frente a 2,59194. Todo lo demás
-  coincide bit a bit, incluidas las 210 iteraciones comunes.
+- **El número de iteraciones de las ejecuciones guardadas de G2.3 dependió del reloj.** En
+  la repetición completa Adam desde el mejor cuadrado hizo 210 iteraciones en vez de 211:
+  ρ_c = 2,59181 frente a 2,59194. Todo lo demás coincide bit a bit, incluidas las 210
+  iteraciones comunes (`report/reproducibilidad_giro.md`).
 - **Tiempo con y sin checkpointing en el caso débil: no establecido.** Original 1,89 s
   (con) frente a 2,29 s (sin); repetición 2,29 s frente a 2,09 s. Una medida de cada.
 - **Fuente de primer orden en el tiempo.** Se suma después de cada paso del solver; no se

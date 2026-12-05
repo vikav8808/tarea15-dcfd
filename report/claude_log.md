@@ -1171,3 +1171,84 @@ pytest repetido sobre el codigo final (commit `36d5681`, despues de anadir `giro
     131 passed in 659.56s (0:10:59)
 
 Resumen de la sesion: `report/resumen_giro.md`.
+
+## Giro: decisiones tras el resumen (2026-12-06)
+
+Decisiones del encargo de hoy: (1) el caso fuerte se presenta como mejor pulso
+encontrado, cota inferior del optimo, sin mas iteraciones; (2) la parametrizacion softmax
+se queda, como limitacion documentada; (3) el caso debil se mantiene en la malla de 256;
+(4) al notebook ira solo `giro_fuerte.png`, la rampa como fila de la tabla; (5)
+`run_all.py` sin argumentos calcula la base y redibuja el giro; (6) los `*_rerun` se
+resumen en `report/reproducibilidad_giro.md` y se retiran; (7) Adam con numero de
+iteraciones fijo (211), sin repetir las ejecuciones hechas.
+
+### Decision 3: los 24 G_k con nx = 512. Prediccion ANTES de medir
+
+Medida: toda la energia (E_tot = 1.2e-3) en un intervalo cada vez, nx = 512, 1280 pasos
+(mismo CFL que 256 con 640), T = 0.5; G_k = rho_c(T) - 1.
+- Prediccion del encargo: argmax en el intervalo 10, porque con b -> 0 la parte de
+  amplitud (a E_tot ~ 8e-4) deja el pico en ~0.1135, dentro del intervalo 10 (que empieza
+  en 0.1125).
+- Anadido de Claude: el segundo sigue siendo el 9 y el cociente G_10 / G_9 baja respecto a
+  la malla de 256 (1.035): entre 1.005 y 1.03, porque el pico queda mas cerca de la
+  frontera entre los dos intervalos (con b = 1.7e-4, pico ~0.1137).
+
+### Decision 2 (opcional): L-BFGS reiniciado. Prediccion ANTES de medir
+
+Medida: L-BFGS (misma configuracion que G2.3) desde el punto final de L-BFGS mezclado con
+un 1 % de energia uniforme: s = 0.99 s_LBFGS + 0.01 / 36. Limite 20 min: presupuesto de
+900 s de optimizacion, 110 iteraciones como maximo, mismos criterios de parada.
+- Prediccion del encargo: vuelve a subir por encima de 2.5356.
+- Anadido de Claude: la mezcla por si sola (iteracion 0) deja rho_c a menos de 0.01 de
+  2.5356 (por encima o por debajo); en 900 s acaba entre 2.55 y 2.60, sin llegar a un
+  optimo del simplex, y puede volver a pararse en otro punto con intervalos apagados.
+
+Medido, decision 3 (`python run_all.py giro_debil_512`, 8 s, `results/giro_debil_512.json`):
+
+       nx256: 640 pasos; argmax de G_k en el intervalo 10, segundo el 9; G_10 / G_9 = 1.0352; maximo de la parabola por los tres G_k de alrededor en t = 0.1145
+       nx512: 1280 pasos; argmax de G_k en el intervalo 10, segundo el 9; G_10 / G_9 = 1.0331; maximo de la parabola por los tres G_k de alrededor en t = 0.1142
+       intervalos 8 a 12, nx = 256: ['4.2408e-03', '5.4892e-03', '5.6824e-03', '4.6867e-03', '2.9622e-03']
+       intervalos 8 a 12, nx = 512: ['4.2809e-03', '5.5970e-03', '5.7821e-03', '4.6443e-03', '2.8603e-03']
+       diferencia maxima entre mallas, relativa al mayor G_k: 1.90e-02; CFL maximo en 512: 0.2922
+
+- Prediccion del encargo (argmax en el 10): cumplida. El intervalo optimo del caso debil
+  NO cambia al refinar: la eleccion del 10 frente al 9 en la malla de 256 no la decide el
+  error del esquema.
+- Anadido de Claude: el segundo es el 9 (acierto); el cociente G_10 / G_9 = 1.0331 queda
+  fuera del intervalo previsto (1.005 a 1.03), por poco: casi no baja (1.0352 -> 1.0331).
+- Lo que no encaja con el argumento de la prediccion: el pico interpolado apenas se mueve
+  (0.1145 -> 0.1142, 3e-4), cuando el desplazamiento del maximo de rho_c medido en
+  `giro_refino` baja 7.6e-4 de 256 a 512. No se ha medido por que; la parabola por tres
+  medias de intervalo de 0.0125 es una interpolacion gruesa y no vale como medida del
+  instante optimo. Queda sin causa: la ventaja del intervalo 10 sobre el 9 (3.3 %) no esta
+  explicada por la estimacion a mano mas la amplitud finita.
+- Los G_k cambian hasta un 1.9 % (del mayor) entre las dos mallas.
+
+Correccion de una afirmacion de Claude (2026-12-05, `limitaciones_giro.md`, punto 5): decia
+que "en la malla de 256 el intervalo optimo del caso debil (el 10 frente al 9) lo decide
+un error numerico de 1,2 pasos". Era una inferencia sin medida y la medida de hoy la
+desmiente: con nx = 512 el maximo sigue en el 10 con casi el mismo cociente. Retirada.
+
+Medido, decision 2 (`python run_all.py giro_reinicio`, 944 s en total, lanzado con
+systemd-inhibit y nohup, portatil enchufado; `results/giro_reinicio.json`):
+
+       L-BFGS reiniciado: 41 iteraciones, 116 evaluaciones, 882 s, parada: plan B: la perdida no baja en 10 iteraciones; rho_c antes de mezclar 2.5356, con la mezcla 2.5288, final 1.9541; s_c 1.0190; CFL maximo final 0.272, en el camino 0.272; rho minima en el camino 0.1265
+       simplex: activos [9, 10, 20, 23, 24]; apagados por encima de lambda: [13, 14, 15, 16, 17, 18, 19, 21, 22] (mayor exceso +74.9% en el 16); dispersion entre activos 1.2e+00 de lambda; optimo del simplex: False
+
+    rho_c por iteracion: 2.5288 (mezcla), 2.5346 (it. 9), 2.5356 (it. 15) ... 2.5356 (it. 39),
+    2.5432 (it. 40), 1.9541 (it. 41)
+    evaluaciones de la busqueda lineal: 1-3 hasta la it. 22; 14 (it. 23), 8 (it. 27),
+    13 (it. 34), 19 (it. 40), 20 (it. 41, el maximo)
+
+- Prediccion del encargo (vuelve a subir por encima de 2.5356): cumplida solo en una
+  iteracion. Durante 39 iteraciones L-BFGS vuelve al mismo valor (2.53558918 frente a
+  2.53558916) y se queda; en la iteracion 40 sube a 2.5432; en la 41 la busqueda lineal
+  agota sus 20 evaluaciones y deja 1.9541, y el criterio de parada corta. El punto final
+  guardado NO esta por encima de 2.5356.
+- Anadido de Claude: la mezcla deja rho_c a menos de 0.01 (acierto: -0.0068); "acaba entre
+  2.55 y 2.60" (fallo: maximo 2.5432, final 1.9541); "sin llegar a un optimo del simplex"
+  (acierto, pero por un fallo de la busqueda lineal, no previsto).
+- Defecto de la medida: `_giro_optimize` guarda el ultimo punto, no el mejor, y no guarda
+  el reparto de cada iteracion; las condiciones del simplex del JSON son las del punto de
+  1.9541 y no dicen nada del de 2.5432. No se repite: el limite eran 20 minutos.
+- Causa del fallo de la busqueda lineal: no medida.

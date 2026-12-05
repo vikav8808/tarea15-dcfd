@@ -125,6 +125,29 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - Perdida sin ponderar: la domina la densidad (84 % en la partida de B).
 - No linealidad de la perdida de B a amplitud ~1e-4: causa no medida (no es eps).
 
+## Giro: pulso de calentamiento (rama `giro-pulso`)
+- Codigo: `src/dcfd/drive.py` (fuente, perdida, diagnosticos) y `src/dcfd/shock.py`
+  (Rankine-Hugoniot, NumPy); grupo `giro` de `run_all.py`; tests `test_drive.py` (16) y
+  `test_shock.py` (4). Limitaciones con su medida: `report/limitaciones_giro.md`;
+  repeticion completa: `report/reproducibilidad_giro.md`; resumen: `report/resumen_giro.md`.
+- `python run_all.py` sin argumentos calcula la base y solo redibuja el giro; el calculo
+  del giro (2 h 50 min) se pide con `python run_all.py giro`.
+- Caso debil: E_tot = 1.2e-3, T_p = 0.3, K = 24, 640 pasos. Caso fuerte: E_tot = 0.8,
+  T_p = 0.45, K = 36, 2480 pasos. No son el mismo problema con distinta energia.
+- Decisiones (2026-12-06):
+  1. El caso fuerte se presenta como MEJOR PULSO ENCONTRADO (rho_c = 2.592, +5.0 % sobre el
+     mejor cuadrado), cota inferior del optimo. Nunca "el optimo": Adam no convergio.
+  2. La parametrizacion softmax se queda; que apague intervalos sin vuelta atras (punto
+     de L-BFGS, 2.5356, no es optimo del simplex) es una limitacion documentada.
+  3. El caso debil se mantiene en la malla de 256: con nx = 512 el maximo de G_k sigue en
+     el intervalo 10 (G_10 / G_9 = 1.033 frente a 1.035).
+  4. Al notebook ira solo `giro_fuerte.png`; la rampa, como fila de la tabla.
+  5. Adam con numero fijo de iteraciones (211). Las ejecuciones guardadas de
+     `giro_fuerte.json` se cortaron por tiempo (211 y 207) y no se repiten.
+- Gradiente del giro: no cumple 1e-6 en los h de `H_REQUIREMENT` (redondeo amplificado
+  unas 800 veces en el caso debil); dar siempre la ventana de h de cada tabla.
+- No escribir todavia la seccion del notebook sobre el giro ni nada del informe.
+
 ## Soluciones de referencia
 - Sod: Riemann exacto, p* = 0.30313, u* = 0.92745 (Toro, tabla 4.2).
 - Onda de densidad suave con u, v, p constantes: rho(x - ut, y - vt). Orden esperado 2.
