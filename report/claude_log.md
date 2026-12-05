@@ -730,3 +730,49 @@ Medido (G1.3, `python run_all.py giro_debil`, 968 s, de ellos Adam 840 s;
   pulsos tempranos G_k es practicamente 0 (cociente de dos numeros ~1e-9). Detectado al
   leer el JSON. Ahora es la diferencia en unidades del mayor G_k (0.61 %), recalculada
   sobre los datos guardados sin repetir simulaciones.
+
+### Dos medidas antes de G2 (predicciones, escritas antes de medir)
+1. Gradiente sin h: `jax.grad` (modo inverso, con checkpointing) frente a `jax.jacfwd`
+   (modo directo) en los dos theta de G1.2. Prediccion: diferencia relativa
+   ||g_inv - g_dir|| / ||g_inv|| < 1e-10 (del orden de 1e-13 a 1e-11: la perdida
+   amplifica el redondeo ~800 veces).
+2. Desplazamiento del maximo de G_k. Hipotesis (de la revision): la onda de amplitud
+   finita viaja mas rapido que c0, a c0 + (gamma + 1) / 2 * u, y por eso el optimo esta en
+   una emision posterior a t*. Medida: toda la energia en el intervalo 10, instante del
+   maximo de rho_c(t) (parabola por los tres pasos mayores) con E_tot, E_tot / 10 y
+   E_tot / 100; la simulacion se alarga a T = 0.625 (800 pasos, mismo dt) porque el maximo
+   puede caer despues de 0.5. Desplazamiento = 0.5 / c0 - tiempo de viaje (desde el centro
+   del intervalo, 0.11875).
+   Prediccion: desplazamiento = a E_tot + b. Estimacion de a E_tot para E_tot = 1.2e-3:
+   cada onda lleva la mitad de la sobrepresion (~0.5 %), u_pico ~ 0.005 / c0 = 3.9e-3,
+   y (gamma + 1) / 2 * u_pico / c0 * 0.5 / c0 = 1.55e-3 (lo observado en G_k: 1.7e-3).
+   b (parte numerica): |b| < un paso (7.8e-4), probablemente negativo.
+   Con tres energias solo se podra decir "compatible con". Si no sale una recta, queda
+   como causa no medida.
+
+Medido (`python run_all.py giro_medidas`, 52 s, `results/giro_medidas.json`):
+
+1. Modo inverso frente a modo directo (sin h), caso debil: diferencia relativa en norma
+   3.1e-15 (theta uniforme) y 4.9e-15 (theta aleatorio); peor componente 3.3e-15 y
+   4.6e-15. Prediccion (< 1e-10): cumplida con mucho margen. El gradiente de `jax.grad`
+   es correcto a redondeo; lo que no cumple 1e-6 en h pequenos es la diferencia finita.
+2. Llegada al centro con toda la energia en el intervalo 10 (T = 0.625, 800 pasos):
+
+| E_tot | instante del maximo | tiempo de viaje | velocidad / c0 | desplazamiento | u del pico | estimacion (gamma+1)/2 u/c0 0.5/c0 |
+|---|---|---|---|---|---|---|
+| 1.2e-3 | 0.50430 | 0.38555 | 1.00453 | +1.75e-3 | 3.95e-3 | 1.58e-3 |
+| 1.2e-4 | 0.50501 | 0.38626 | 1.00268 | +1.04e-3 | 4.03e-4 | 1.61e-4 |
+| 1.2e-5 | 0.50512 | 0.38637 | 1.00240 | +9.27e-4 | 4.04e-5 | 1.62e-5 |
+
+   - Ajuste desplazamiento = a E_tot + b: a = 0.677, b = +9.4e-4 (+1.2 pasos); residuos
+     de los tres puntos -1.7e-6, +1.9e-5 y -1.7e-5 (un 2 % de la parte que depende de la
+     energia). Con tres energias: compatible con una recta.
+   - a es 0.51 veces la estimacion de la hipotesis (1.317). La parte que depende de la
+     amplitud tiene el signo previsto, pero la mitad del tamano estimado: en E_tot = 1.2e-3
+     son 8.1e-4 de los 1.75e-3, el 46 %.
+   - El resto, b = +9.4e-4, NO depende de la amplitud y es positivo. Prediccion de Claude
+     sobre b ("|b| < un paso, probablemente negativo"): fallada en el signo y en el tamano.
+   - Conclusion: la velocidad de amplitud finita es compatible con algo menos de la mitad
+     del desplazamiento del maximo de G_k; la otra mitad es independiente de la amplitud
+     y su causa NO se ha medido. No se investiga mas.
+   - Con E_tot = 1.2e-3 el maximo de rho_c llega en t = 0.5043, despues de T = 0.5.

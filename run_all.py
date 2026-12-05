@@ -1197,6 +1197,89 @@ def plot_giro_debil():
     _save(fig, "giro_debil.png")
 
 
+def _giro_forward_vs_reverse(e_tot, thetas, **problem_kw):
+    """Gradiente sin h: modo inverso (jax.grad, con checkpointing) frente a modo
+    directo (jax.jacfwd). Diferencia relativa en norma y en la peor componente."""
+    import jax
+    import jax.numpy as jnp
+
+    from dcfd import drive
+
+    pr = drive.make_problem(e_tot, **problem_kw)
+    scale = drive.uniform_scale(pr)
+    reverse = jax.jit(jax.grad(drive.make_loss(pr, scale)))
+    forward = jax.jit(jax.jacfwd(drive.make_loss(pr, scale, checkpoint=False)))
+    out = {}
+    for name, theta in thetas.items():
+        g_r, g_f = np.asarray(reverse(jnp.asarray(theta))), np.asarray(forward(jnp.asarray(theta)))
+        out[name] = dict(grad_norm=float(np.linalg.norm(g_r)),
+                         rel_diff_norm=float(np.linalg.norm(g_r - g_f) / np.linalg.norm(g_r)),
+                         rel_diff_max_component=float(np.abs(g_r - g_f).max() / np.abs(g_r).max()))
+    return out
+
+
+def compute_giro_medidas():
+    """Dos medidas entre G1 y G2: (1) modo inverso frente a modo directo en el
+    caso debil; (2) instante del maximo de rho_c con toda la energia en el
+    intervalo 10, para E_tot, E_tot / 10 y E_tot / 100."""
+    import jax
+
+    from dcfd import drive
+
+    thetas = {"uniforme": np.zeros(24), "aleatorio": np.random.default_rng(0).normal(size=24)}
+    out = dict(forward_vs_reverse=_giro_forward_vs_reverse(GIRO_E_WEAK, thetas))
+    for name, r in out["forward_vs_reverse"].items():
+        print(f"   inverso frente a directo, theta {name}: diferencia relativa {r['rel_diff_norm']:.2e} "
+              f"(peor componente {r['rel_diff_max_component']:.2e})")
+
+    # (2) tiempo de llegada al centro frente a la energia
+    interval, gamma = 10, drive.GAMMA_DRIVE
+    c0 = float(np.sqrt(gamma))
+    rows = []
+    for factor in (1.0, 0.1, 0.01):
+        e = GIRO_E_WEAK * factor
+        pr = drive.make_problem(e, nsteps=800, t_end=0.625)      # mismo dt, T mas largo
+        theta = drive.theta_from_fractions(np.eye(24)[interval - 1])
+        _, h = jax.jit(lambda th: drive.simulate_history(pr, th, rows=True))(theta)
+        rho_c = np.asarray(h["rho_c"])
+        t = (np.arange(pr["nsteps"]) + 1) * pr["dt"]
+        i = int(np.argmax(rho_c))
+        a2, a1, _ = np.polyfit(t[i - 1:i + 2], rho_c[i - 1:i + 2], 2)
+        t_max = -a1 / (2.0 * a2)
+        t_emit = (interval - 0.5) * pr["steps_per_interval"] * pr["dt"]   # centro del intervalo
+        travel = t_max - t_emit
+        # velocidad del pico de la onda a mitad de camino (t = 0.3), en 0 < x < 0.5
+        k = int(round(0.3 / pr["dt"])) - 1
+        u_peak = float(np.abs(np.asarray(h["u_row"])[k, :pr["nx"] // 2]).max())
+        p_peak = float(np.asarray(h["p_row"])[k, :pr["nx"] // 2].max()) - 1.0
+        rows.append(dict(e_tot=e, t_max=float(t_max), t_emit=t_emit, travel_time=float(travel),
+                         speed=0.5 / float(travel), speed_over_c0=0.5 / float(travel) / c0,
+                         shift=0.5 / c0 - float(travel), u_peak=u_peak, p_peak_minus_1=p_peak,
+                         shift_estimate=(gamma + 1.0) / 2.0 * u_peak / c0 * 0.5 / c0,
+                         rho_c_max=float(rho_c[i]) - 1.0, dt=pr["dt"]))
+    e = np.array([r["e_tot"] for r in rows])
+    shift = np.array([r["shift"] for r in rows])
+    a, b = np.polyfit(e, shift, 1)
+    # con tres puntos: recta por los dos extremos y residuo del punto intermedio
+    a2 = (shift[0] - shift[2]) / (e[0] - e[2])
+    b2 = shift[2] - a2 * e[2]
+    a_est = rows[0]["shift_estimate"] / rows[0]["e_tot"]
+    out["arrival"] = dict(interval=interval, c0=c0, rows=rows, fit_a=float(a), fit_b=float(b),
+                          fit_residuals=(shift - (a * e + b)).tolist(),
+                          middle_point_residual_two_point_line=float(shift[1] - (a2 * e[1] + b2)),
+                          a_estimate=a_est, a_over_estimate=float(a / a_est),
+                          b_in_steps=float(b / rows[0]["dt"]))
+    _dump("giro_medidas.json", out)
+    r = out["arrival"]
+    print("     E_tot      t_max     viaje    veloc/c0  desplaz.   u_pico     estimacion")
+    for x in rows:
+        print(f"   {x['e_tot']:.2e}  {x['t_max']:.5f}  {x['travel_time']:.5f}  {x['speed_over_c0']:.5f}  "
+              f"{x['shift']:+.2e}  {x['u_peak']:.3e}  {x['shift_estimate']:.2e}")
+    print(f"   ajuste: desplazamiento = a E_tot + b, a = {r['fit_a']:.4f}, b = {r['fit_b']:+.2e} "
+          f"({r['b_in_steps']:+.2f} pasos); residuos {['%.1e' % x for x in r['fit_residuals']]}")
+    print(f"   estimacion de a: {r['a_estimate']:.4f}; a / estimacion = {r['a_over_estimate']:.3f}")
+
+
 def _no_plot():
     pass
 
@@ -1237,6 +1320,7 @@ PARTS = {
     "cfl_history": ("optimizacion", compute_cfl_history, _no_plot, "cfl_history.json"),
     # --- giro
     "giro_grad": ("giro", compute_giro_grad, _no_plot, "giro_grad.json"),
+    "giro_medidas": ("giro", compute_giro_medidas, _no_plot, "giro_medidas.json"),
     "giro_debil": ("giro", compute_giro_debil, plot_giro_debil, "giro_debil.json, giro_debil.png"),
 }
 
