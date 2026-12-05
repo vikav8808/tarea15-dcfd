@@ -1280,6 +1280,271 @@ def compute_giro_medidas():
     print(f"   estimacion de a: {r['a_estimate']:.4f}; a / estimacion = {r['a_over_estimate']:.3f}")
 
 
+# Caso fuerte: N = 2480 pasos (el mayor multiplo de 40 por debajo de 2500).
+GIRO_N_STRONG = 2480
+GIRO_WINDOWS = {"corta": dict(t_pulse=0.3, n_intervals=24),    # la del caso debil
+                "larga": dict(t_pulse=0.45, n_intervals=36)}   # mismo Dt_k = 0.0125
+GIRO_SWEEP = {"corta": (0.2, 0.4, 0.8, 1.2), "larga": (0.4, 0.8, 0.9, 1.0, 1.2)}
+GIRO_THREADS = 8
+
+
+def _giro_many(fn, args):
+    """Lanza fn(*a) para cada a de `args` como simulaciones sueltas en varios
+    hilos (medido: 8 simulaciones en 1.6 s frente a 8.6 s en serie, resultados
+    identicos; jax.vmap es mas lento que las simulaciones sueltas en esta malla)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import jax
+
+    with ThreadPoolExecutor(GIRO_THREADS) as ex:
+        return list(ex.map(lambda a: jax.block_until_ready(fn(*a)), args))
+
+
+def _giro_squares(pr, summary_fn, e_tot):
+    """Barrido de todos los pulsos cuadrados (K (K + 1) / 2) con energia e_tot.
+    Devuelve (starts, lengths, fractions, dict de arrays con el resumen de cada caso)."""
+    from dcfd import drive
+
+    starts, lengths, fractions = drive.square_pulses(pr["n_intervals"])
+    res = _giro_many(summary_fn, [(drive.theta_from_fractions(f), e_tot) for f in fractions])
+    return starts, lengths, fractions, {k: np.array([float(r[k]) for r in res]) for k in res[0]}
+
+
+def _giro_shock(pr, h, e_tot):
+    """Choque de cabeza de una simulacion con perfiles guardados: Mach al
+    llegar al centro (ajuste de la posicion del frente entre x = 0.38 y 0.46,
+    justo antes de la ventana central), instante de llegada y comparacion con
+    Rankine-Hugoniot (gas sin perturbar delante: rho = 1, p = 1)."""
+    from dcfd import shock
+
+    gamma = pr["gamma"]
+    c0 = float(np.sqrt(gamma))
+    t = (np.arange(pr["nsteps"]) + 1) * pr["dt"]
+    front = shock.track_front(pr["x"], t, np.asarray(h["p_row"]), np.asarray(h["rho_row"]))
+    fit = shock.front_speed(t, front, 0.38, 0.46)
+    if fit is None:
+        return dict(reaches_center=False)
+    mach = fit["speed"] / c0
+    r31, p31, s31 = shock.reflected_ratios(mach, gamma)
+    early = shock.front_speed(t, front, 0.10, 0.18)
+    return dict(reaches_center=bool(fit["t_arrival"] < pr["t_end"]), mach=mach, speed=fit["speed"],
+                t_arrival=fit["t_arrival"], fit_points=fit["n_points"], fit_residual=fit["residual"],
+                mach_early=None if early is None else early["speed"] / c0,   # entre x = 0.10 y 0.18
+                rho2_measured=fit["rho2"], rho2_rankine_hugoniot=float(shock.density_ratio(mach, gamma)),
+                rho2_relative_difference=fit["rho2"] / float(shock.density_ratio(mach, gamma)) - 1.0,
+                p2_measured=fit["p2"], p2_rankine_hugoniot=float(shock.pressure_ratio(mach, gamma)),
+                mach_from_p2=float(shock.mach_from_pressure_ratio(fit["p2"], gamma)),
+                rho_reflected_rankine_hugoniot=float(r31), s_reflected_rankine_hugoniot=float(s31),
+                s_single_rankine_hugoniot=float(shock.entropy_ratio(mach, gamma)))
+
+
+def _giro_zones(pr, h):
+    """Donde esta el limite del paso: maximo de dt ((|u| + c) / dx + c / dy) en
+    la zona calentada (a menos de 0.1 de x = 0) y en el centro (a menos de 0.1
+    de x = 0.5), con la densidad minima de cada zona, en todo el tiempo."""
+    x, gamma = pr["x"], pr["gamma"]
+    rho, u, p = (np.asarray(h[k]) for k in ("rho_row", "u_row", "p_row"))
+    c = np.sqrt(gamma * p / rho)
+    local = pr["dt"] * ((np.abs(u) + c) / pr["dx"] + c / pr["dy"])
+    out = {}
+    for name, sel in (("zona_calentada", np.minimum(x, 1.0 - x) < 0.1), ("centro", np.abs(x - 0.5) < 0.1)):
+        n, i = np.unravel_index(np.argmax(local[:, sel]), local[:, sel].shape)
+        out[name] = dict(cfl_local_max=float(local[:, sel].max()), t=float((n + 1) * pr["dt"]),
+                         x=float(x[sel][i]), rho_min=float(rho[:, sel].min()),
+                         c_max=float(c[:, sel].max()), u_max=float(np.abs(u[:, sel]).max()))
+    return out
+
+
+def compute_giro_barrido():
+    """G2.1: barrido de E_tot con el mejor pulso cuadrado de CADA energia, en la
+    ventana del caso debil (T_p = 0.3, K = 24) y en la alargada (T_p = 0.45,
+    K = 36). Compresion central, Mach del choque al llegar al centro, instante
+    de llegada, CFL y minimos; eleccion de E_tot; Rankine-Hugoniot; que limita."""
+    import time
+
+    import jax
+
+    from dcfd import drive
+
+    t_start = time.perf_counter()
+    out = dict(nsteps=GIRO_N_STRONG, cfl_limit=drive.CFL_WARNING, windows={})
+    problems = {}
+    for name, window in GIRO_WINDOWS.items():
+        pr = drive.make_problem(1.0, nsteps=GIRO_N_STRONG, **window)
+        K = pr["n_intervals"]
+        summary_fn = jax.jit(lambda th, e, pr=pr: drive.summary(drive.simulate_history(pr, th, e_tot=e)[1]))
+        rows_fn = jax.jit(lambda th, e, pr=pr: drive.simulate_history(pr, th, e_tot=e, rows=True)[1])
+        problems[name] = (pr, summary_fn, rows_fn)
+        table = []
+        for e in GIRO_SWEEP[name]:
+            starts, lengths, fractions, s = _giro_squares(pr, summary_fn, e)
+            ok = np.isfinite(s["cfl_max"]) & (s["rho_min"] > 0.0) & (s["p_min"] > 0.0)
+            best = int(np.nanargmax(np.where(ok, s["rho_c"], -np.inf)))
+            worst = int(np.nanargmax(s["cfl_max"]))
+            single = lengths == 1
+            last = int(np.nonzero(single & (starts == K - 1))[0][0])
+            h_best = rows_fn(drive.theta_from_fractions(fractions[best]), e)
+            row = dict(
+                e_tot=e, n_squares=len(starts), n_unphysical=int((~ok).sum()),
+                cfl_max=float(np.nanmax(s["cfl_max"])), cfl_max_start=int(starts[worst]) + 1,
+                cfl_max_length=int(lengths[worst]), n_cfl_above_limit=int((s["cfl_max"] > drive.CFL_WARNING).sum()),
+                cfl_max_single_interval=float(s["cfl_max"][single].max()),
+                rho_min=float(np.nanmin(s["rho_min"])), p_min=float(np.nanmin(s["p_min"])),
+                admissible=bool(ok.all() and np.nanmax(s["cfl_max"]) <= drive.CFL_WARNING),
+                best_start=int(starts[best]) + 1, best_length=int(lengths[best]),
+                best_rho_c=float(s["rho_c"][best]), best_s_c=float(s["s_c"][best]),
+                best_cfl_max=float(s["cfl_max"][best]), best_rho_min=float(s["rho_min"][best]),
+                best_single_interval=int(starts[single][np.argmax(s["rho_c"][single])]) + 1,
+                best_single_rho_c=float(s["rho_c"][single].max()),
+                uniform_rho_c=float(s["rho_c"][(starts == 0) & (lengths == K)][0]),
+                # el choque del ULTIMO intervalo, llega al centro antes de T?
+                last_interval_rho_c_minus_1=float(s["rho_c"][last]) - 1.0,
+                last_interval_reaches_center=bool(abs(s["rho_c"][last] - 1.0) > 1e-3),
+                shock=_giro_shock(pr, h_best, e), zones_best=_giro_zones(pr, h_best))
+            if row["cfl_max_start"] != row["best_start"] or row["cfl_max_length"] != row["best_length"]:
+                row["zones_worst"] = _giro_zones(pr, rows_fn(drive.theta_from_fractions(fractions[worst]), e))
+            table.append(row)
+            sh = row["shock"]
+            print(f"   ventana {name} (K = {K}), E_tot = {e:g}: mejor cuadrado (inicio {row['best_start']}, "
+                  f"duracion {row['best_length']}) rho_c = {row['best_rho_c']:.4f}, s_c = {row['best_s_c']:.4f}, "
+                  f"Mach {sh.get('mach', float('nan')):.3f}, llegada {sh.get('t_arrival', float('nan')):.4f}; "
+                  f"CFL maximo {row['cfl_max']:.3f} (inicio {row['cfl_max_start']}, duracion "
+                  f"{row['cfl_max_length']}), rho minima {row['rho_min']:.4f}, p minima {row['p_min']:.4f}; "
+                  f"ultimo intervalo llega: {row['last_interval_reaches_center']}; "
+                  f"admisible: {row['admissible']}", flush=True)
+        out["windows"][name] = dict(GIRO_WINDOWS[name], steps_per_interval=pr["steps_per_interval"], sweep=table)
+
+    # eleccion: el mayor E_tot admisible de la ventana corta; si alli el choque del
+    # ultimo intervalo llega al centro antes de T, ventana larga y nueva eleccion
+    short = [r for r in out["windows"]["corta"]["sweep"] if r["admissible"]]
+    e_short = max(r["e_tot"] for r in short)
+    extend = bool(next(r for r in short if r["e_tot"] == e_short)["last_interval_reaches_center"])
+    window = "larga" if extend else "corta"
+    chosen = max((r for r in out["windows"][window]["sweep"] if r["admissible"]), key=lambda r: r["e_tot"])
+    out["choice"] = dict(e_tot_short_window=e_short, last_interval_reaches_center=extend, window=window,
+                         e_tot=chosen["e_tot"], **GIRO_WINDOWS[window],
+                         next_e_tot_not_admissible=min((r["e_tot"] for r in out["windows"][window]["sweep"]
+                                                        if not r["admissible"]), default=None))
+    out["seconds"] = time.perf_counter() - t_start
+    _dump("giro_barrido.json", out)
+    sh, z = chosen["shock"], chosen["zones_best"]
+    print(f"   eleccion: ventana {window}, E_tot = {chosen['e_tot']:g} (el siguiente del barrido, "
+          f"{out['choice']['next_e_tot_not_admissible']}, no cumple)")
+    print(f"   Rankine-Hugoniot (mejor cuadrado): Mach {sh['mach']:.4f} (velocidad {sh['speed']:.4f}); salto de "
+          f"densidad medido {sh['rho2_measured']:.4f}, el de ese Mach {sh['rho2_rankine_hugoniot']:.4f} "
+          f"({sh['rho2_relative_difference']:+.2%}); Mach segun el salto de presion {sh['mach_from_p2']:.4f}")
+    for zone, v in (chosen.get("zones_worst") or z).items():
+        print(f"   pulso de CFL maximo, {zone}: CFL local maximo {v['cfl_local_max']:.3f} en x = {v['x']:.3f}, "
+              f"t = {v['t']:.3f}; rho minima {v['rho_min']:.4f}, c maxima {v['c_max']:.2f}")
+
+
+GIRO_HS_SHORT = (1e-2, 1e-3, 1e-4, 1e-5, 1e-6)
+GIRO_SQUARE_SPREAD = 0.01   # partida "mejor cuadrado": 1 % de la energia repartida por igual
+                            # (con el cuadrado exacto el softmax esta saturado: gradiente nulo
+                            # en los intervalos apagados)
+
+
+def _giro_strong_problem():
+    """Problema del caso fuerte segun la eleccion guardada en giro_barrido.json,
+    con el mejor pulso cuadrado de ese E_tot."""
+    from dcfd import drive
+
+    sweep = _load("giro_barrido.json")
+    c = sweep["choice"]
+    pr = drive.make_problem(c["e_tot"], nsteps=sweep["nsteps"], t_pulse=c["t_pulse"],
+                            n_intervals=c["n_intervals"])
+    row = next(r for r in sweep["windows"][c["window"]]["sweep"] if r["e_tot"] == c["e_tot"])
+    return pr, row
+
+
+def _giro_starts(pr, row):
+    """Las cuatro partidas del caso fuerte, en el orden en que se lanzan."""
+    K = pr["n_intervals"]
+    k = np.arange(K)
+    square = ((k >= row["best_start"] - 1) & (k < row["best_start"] - 1 + row["best_length"])) / row["best_length"]
+    square = (1.0 - GIRO_SQUARE_SPREAD) * square + GIRO_SQUARE_SPREAD / K
+    ramp = (k + 1.0) / (k + 1.0).sum()
+    return {"cuadrado": np.log(square), "uniforme": np.zeros(K), "rampa": np.log(ramp),
+            "aleatoria": np.random.default_rng(0).normal(size=K)}
+
+
+def compute_giro_grad_fuerte():
+    """G2.2: gradiente respecto a theta en el caso fuerte, tabla corta de h,
+    modo directo frente a inverso y tiempo de un gradiente. Solo mide."""
+    import time
+
+    import jax
+    import jax.numpy as jnp
+
+    from dcfd import drive
+    from dcfd.solver import STEP_STORAGE_IN_STATES
+
+    pr, row = _giro_strong_problem()
+    K = pr["n_intervals"]
+    scale = drive.uniform_scale(pr)
+    loss = drive.make_loss(pr, scale)
+    f = jax.jit(drive.make_loss(pr, scale, checkpoint=False))
+    value_and_grad = jax.jit(jax.value_and_grad(loss))
+    forward_mode = jax.jit(jax.jacfwd(drive.make_loss(pr, scale, checkpoint=False)))
+    starts = _giro_starts(pr, row)
+    out = dict(e_tot=pr["e_tot"], nsteps=pr["nsteps"], n_intervals=K, t_pulse=pr["t_pulse"], scale=scale,
+               hs=list(GIRO_HS_SHORT), points={})
+    for name in ("uniforme", "cuadrado"):
+        theta = jnp.asarray(starts[name])
+        value, g = value_and_grad(theta)
+        g = np.asarray(g)
+        norm = float(np.linalg.norm(g))
+        g_fwd = np.asarray(forward_mode(theta))
+        rows = []
+        for h in GIRO_HS_SHORT:
+            args = [(theta + sign * h * jnp.eye(K)[i],) for sign in (1.0, -1.0) for i in range(K)]
+            v = np.array([float(x) for x in _giro_many(f, args)])
+            rows.append(dict(h=h, error=float(np.linalg.norm(g - (v[:K] - v[K:]) / (2.0 * h))) / norm))
+        out["points"][name] = dict(
+            loss=float(value), grad_norm=norm, grad_sum_over_max=float(g.sum() / np.abs(g).max()),
+            table=rows, h_below_1e6=[r["h"] for r in rows if r["error"] < 1e-6],
+            forward_vs_reverse=float(np.linalg.norm(g - g_fwd) / norm),
+            forward_vs_reverse_max_component=float(np.abs(g - g_fwd).max() / np.abs(g).max()))
+    theta = jnp.asarray(starts["uniforme"])
+
+    def median_time(fn, repeats=3):
+        fn(theta)
+        times = []
+        for _ in range(repeats):
+            t0 = time.perf_counter()
+            jax.block_until_ready(fn(theta))
+            times.append(time.perf_counter() - t0)
+        return float(np.median(times))
+
+    out["t_grad_checkpointed"] = median_time(value_and_grad)
+    out["t_forward"] = median_time(f)
+    out["grad_over_forward"] = out["t_grad_checkpointed"] / out["t_forward"]
+    # sin checkpointing no se mide en el caso fuerte: no cabe en memoria
+    state_mb = 4 * pr["nx"] * pr["ny"] * 8 / 2 ** 20
+    out["memory_without_checkpointing_estimate_gb"] = state_mb * STEP_STORAGE_IN_STATES * pr["nsteps"] / 1024
+    # comparacion de tiempos con y sin checkpointing en el caso debil (640 pasos), que si cabe
+    weak = drive.make_problem(GIRO_E_WEAK)
+    weak_scale = drive.uniform_scale(weak)
+    theta = jnp.zeros(weak["n_intervals"])
+    out["weak_t_grad_checkpointed"] = median_time(jax.jit(jax.value_and_grad(drive.make_loss(weak, weak_scale))))
+    out["weak_t_grad_plain"] = median_time(jax.jit(jax.value_and_grad(
+        drive.make_loss(weak, weak_scale, checkpoint=False))))
+    grad = _load("giro_grad.json") if (OUT / "giro_grad.json").exists() else {}
+    grad["fuerte"] = out
+    _dump("giro_grad.json", grad)
+    print(f"   caso fuerte: E_tot = {out['e_tot']:g}, K = {K}, {out['nsteps']} pasos; gradiente con "
+          f"checkpointing {out['t_grad_checkpointed']:.2f} s, simulacion {out['t_forward']:.3f} s "
+          f"(cociente {out['grad_over_forward']:.1f}); sin checkpointing harian falta "
+          f"~{out['memory_without_checkpointing_estimate_gb']:.0f} GB (no se mide)")
+    print(f"   caso debil (640 pasos): gradiente con checkpointing {out['weak_t_grad_checkpointed']:.2f} s, "
+          f"sin el {out['weak_t_grad_plain']:.2f} s")
+    for name, p_ in out["points"].items():
+        print(f"   theta {name}: L = {p_['loss']:.4f}, |g| = {p_['grad_norm']:.4f}, suma(g) / max|g| = "
+              f"{p_['grad_sum_over_max']:.1e}; inverso frente a directo {p_['forward_vs_reverse']:.2e}")
+        for r in p_["table"]:
+            print(f"     h = {r['h']:.0e}  error = {r['error']:.3e}")
+
+
 def _no_plot():
     pass
 
@@ -1322,6 +1587,9 @@ PARTS = {
     "giro_grad": ("giro", compute_giro_grad, _no_plot, "giro_grad.json"),
     "giro_medidas": ("giro", compute_giro_medidas, _no_plot, "giro_medidas.json"),
     "giro_debil": ("giro", compute_giro_debil, plot_giro_debil, "giro_debil.json, giro_debil.png"),
+    "giro_barrido": ("giro", compute_giro_barrido, _no_plot, "giro_barrido.json"),
+    "giro_grad_fuerte": ("giro", compute_giro_grad_fuerte, _no_plot,
+                         "giro_grad.json (necesita giro_barrido.json)"),
 }
 
 

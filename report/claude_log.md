@@ -776,3 +776,74 @@ Medido (`python run_all.py giro_medidas`, 52 s, `results/giro_medidas.json`):
      del desplazamiento del maximo de G_k; la otra mitad es independiente de la amplitud
      y su causa NO se ha medido. No se investiga mas.
    - Con E_tot = 1.2e-3 el maximo de rho_c llega en t = 0.5043, despues de T = 0.5.
+
+### G2.1 Pulso fuerte (predicciones, escritas antes de medir; inicio de G2: 14:13)
+Caso fuerte con N = 2480 pasos (el mayor multiplo de 40 por debajo de 2500; 62 pasos por
+intervalo), tope |u| + 1.125 c <= 7.75.
+- Que limita E_tot: la zona calentada, no el centro (alli sube la velocidad del sonido:
+  p alta y rho baja; en x = 0, u = 0 por simetria, asi que el tope es c <= 6.9).
+- E_tot maximo admisible: entre 0.2 y 1.5 (valor central 0.5). Estimacion gruesa: a
+  volumen constante p = 1 + (gamma - 1) E_tot g_max = 1 + 8.9 E_tot daria E_tot <= 3; la
+  zona se vacia mientras se calienta y eso lo baja.
+- El caso mas desfavorable para el CFL puede NO ser el de un solo intervalo: un pulso
+  largo sigue calentando una zona ya vaciada. Se comprueban los 24 de un intervalo y los
+  300 cuadrados.
+- Mach del choque al llegar al centro, con el mejor cuadrado en el E_tot elegido: entre
+  1.2 y 1.5. Compresion central rho_c(T): entre 1.5 y 2.2, lejos de los limites 4 y 10.
+- Rankine-Hugoniot: el salto de densidad medido detras del choque coincide con el que da
+  su velocidad medida a mejor que un 5 %.
+- El choque del ultimo intervalo NO llega al centro antes de T (necesitaria Mach medio
+  > 1.94 para recorrer 0.5 en 0.2): no se alarga la ventana.
+
+Medido (G2.1, `python run_all.py giro_barrido`, 975 s, `results/giro_barrido.json`; N = 2480,
+mejor pulso cuadrado buscado para cada E_tot entre todos los pares (inicio, duracion)):
+
+| Ventana | E_tot | mejor cuadrado (inicio, duracion) | rho_c(T) | s_c | Mach al llegar | llegada | CFL max. de todos los cuadrados | rho min. | llega el ultimo intervalo | admisible |
+|---|---|---|---|---|---|---|---|---|---|---|
+| T_p = 0.3, K = 24 | 0.2 | 16, 2 | 1.594 | 1.0095 | 1.239 | 0.4814 | 0.130 | 0.398 | no | si |
+| | 0.4 | 17, 5 | 1.939 | 1.0258 | 1.345 | 0.4843 | 0.181 | 0.194 | no | si |
+| | 0.8 | 20, 5 | 2.468 | 1.0720 | 1.545 | 0.4850 | 0.331 | 0.064 | SI | si |
+| | 1.2 | 24, 1 | 2.743 | 1.1205 | 1.711 | 0.4801 | 0.530 | 0.027 | si | no |
+| T_p = 0.45, K = 36 | 0.4 | 17, 5 | 1.939 | 1.0258 | 1.345 | 0.4843 | 0.189 | 0.179 | no | si |
+| | 0.8 | 20, 5 | 2.468 | 1.0720 | 1.545 | 0.4850 | 0.375 | 0.051 | no | si |
+| | 0.9 | 19, 7 | 2.580 | 1.0665 | 1.493 | 0.4836 | 0.435 | 0.039 | no | no |
+| | 1.0 | 21, 5 | 2.682 | 1.0978 | 1.627 | 0.4853 | 0.502 | 0.030 | no | no |
+| | 1.2 | 21, 6 | 2.889 | 1.1156 | 1.646 | 0.4847 | 0.656 | 0.018 | no | no |
+
+- p minima 0.9999 en todos los casos; ningun valor no fisico en este barrido. (En una
+  exploracion previa, fuera de `run_all.py`, con E_tot = 3.2 a 6.4 y K = 24 si aparecieron
+  NaN y valores negativos en 1, 64 y 105 de los 300 cuadrados.)
+- Eleccion. En la ventana del caso debil el mayor E_tot admisible del barrido es 0.8, y
+  alli el choque del ultimo intervalo SI llega al centro antes de T (rho_c - 1 = 0.45 con
+  toda la energia en el intervalo 24). Por tanto, CAMBIO respecto al caso debil: solo en
+  el caso fuerte, ventana T_p = 0.45 con K = 36 (mismo Dt_k = 0.0125, 62 pasos por
+  intervalo). Con esa ventana: E_tot = 0.8 (CFL maximo 0.375); 0.9 ya no cumple (0.435).
+  El barrido va de 0.1 en 0.1 alrededor del limite: no se ha afinado mas.
+- Criterio usado para "admisible", distinto de la letra del encargo: CFL <= 0.4 y sin
+  valores no fisicos en TODOS los pulsos cuadrados (666), no solo en los de un intervalo.
+  Motivo medido: el caso mas desfavorable para el CFL no es un solo intervalo (0.227 con
+  E_tot = 0.8) sino el pulso que ocupa toda la ventana (0.375), que sigue calentando una
+  zona ya vaciada. Con el criterio de un solo intervalo se habria elegido un E_tot en el
+  que el reparto uniforme, que es una de las partidas, incumple el CFL.
+- Que limita E_tot: la zona calentada. Con el pulso de CFL maximo (toda la ventana), CFL
+  local maximo 0.375 en x = 0.998, t = 0.450, con rho minima 0.051 y c maxima 6.45; en el
+  centro (|x - 0.5| < 0.1), 0.093, con c maxima 1.46.
+- Rankine-Hugoniot, mejor cuadrado con E_tot = 0.8: velocidad del frente entre x = 0.38 y
+  0.46, 1.9944, Mach 1.5449; salto de densidad medido detras del frente 1.7353, el de ese
+  Mach 1.7723: -2.1 %. Mach segun el salto de presion medido, 1.5206 (-1.6 %). El estado
+  de detras se toma 6 celdas por detras de la punta y no es uniforme.
+- El Mach no crece de forma monotona con E_tot (1.545, 1.493, 1.627 en 0.8, 0.9, 1.0)
+  porque el mejor cuadrado cambia de forma entre energias.
+
+Predicciones de G2.1:
+- "Limita la zona calentada": cumplida. "E_tot maximo entre 0.2 y 1.5": cumplida (0.8).
+- "El caso peor para el CFL puede no ser el de un intervalo": cumplida.
+- "Rankine-Hugoniot a mejor que un 5 %": cumplida (-2.1 %).
+- "Mach entre 1.2 y 1.5": fallada por poco (1.545). "Compresion entre 1.5 y 2.2":
+  fallada (2.47).
+- "El choque del ultimo intervalo no llega antes de T": FALLADA (llega con E_tot = 0.8;
+  la estimacion suponia Mach medio < 1.94 y no conto con que cerca de la fuente el
+  frente es mucho mas rapido). Consecuencia: ventana alargada.
+- Error de planificacion ya anotado (vmap): los barridos se lanzan como simulaciones
+  sueltas en 8 hilos (8 simulaciones en 1.6 s frente a 8.6 s en serie; resultados
+  identicos bit a bit en rho_c).
