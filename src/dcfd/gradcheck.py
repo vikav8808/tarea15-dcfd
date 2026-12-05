@@ -42,7 +42,8 @@ H_TABLE = tuple(sorted(set(H_INTERVAL) | {H_CUBE, H_SQRT, float(10.0 ** -7.5), 1
 def make_loss(target, dt, nsteps, dx, dy, checkpoint=False, n_inner=None, **solver_kw):
     """Devuelve L(U0), compilada con jit. Con checkpoint=True el bucle
     temporal usa simulate_checkpointed (mismo valor, menos memoria al derivar);
-    n_inner fija el tamano del tramo (por defecto ~ sqrt(nsteps))."""
+    n_inner fija el tamano del tramo (por defecto sqrt(nsteps / 157),
+    solver.split_steps)."""
     def loss(U0):
         if checkpoint:
             U = simulate_checkpointed(U0, dt, nsteps, dx, dy, n_inner=n_inner, **solver_kw)
