@@ -6,7 +6,7 @@
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
-    pytest -q            # 131 tests (111 de la base, 16 de drive y 4 de shock), unos 11 minutos (668 s)
+    pytest -q            # 131 tests (111 de la base, 16 de drive y 4 de shock), unos 11 minutos (656 s)
     python run_all.py    # calcula la base (unos 57 minutos) y redibuja las figuras del giro
 
 Con ROS 2 cargado en la terminal, `pytest` necesita:

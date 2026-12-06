@@ -1279,3 +1279,12 @@ Comprobaciones (portatil enchufado, lanzadas con systemd-inhibit y nohup):
   186 s, 0 errores; copiado a `entrega/` junto con su HTML.
 - pytest de la base: `111 passed in 582.66s (0:09:42)`. Despues del segundo retoque del
   notebook (solo texto) se repitio `tests/test_build_notebook.py`, no la bateria entera.
+
+## Union de la base y el giro (2026-12-06, etiqueta `giro-v1`)
+
+- `master` (`base-v1.2`) unido en `giro-pulso`: conflictos en `CLAUDE.md` (hoja de ruta),
+  `README.md` (lineas de pytest y de `run_all.py`) y este log (dos anadidos al final);
+  resueltos conservando los dos lados. `run_all.py` se unio sin conflicto.
+- pytest completo despues de la union: `131 passed in 656.15s (0:10:56)`.
+- No se ha repetido ningun calculo del giro despues de la union. Lo unico de la base que
+  toca al giro es `run_all.py` (parte `sod`), que no interviene en sus resultados.
