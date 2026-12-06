@@ -572,6 +572,686 @@ requirements.txt` (sin errores, 272 paquetes, Python 3.14.4) y `pytest`:
 no se repitio en este clon (se hizo en el clon local, mismo contenido). Esta
 nota es posterior a la etiqueta `base-v1`.
 
+## Giro: pulso de calentamiento que comprime el centro (rama `giro-pulso`, desde 2026-12-05)
+
+Cuasi-1D sobre el solver 2D (256 x 4, gamma = 5/3, periodico, van Albada, split), con una
+fuente de calentamiento P(t) g(x) centrada en x = 0 y 24 incognitas (`src/dcfd/drive.py`).
+Las predicciones se escriben aqui ANTES de cada medida; debajo, lo medido.
+
+### G1.1 Montaje (predicciones, escritas antes de ejecutar nada)
+- Numero de pasos del caso debil con dy = 8 dx y CFL 0.3: en reposo
+  CFL = 1.125 c0 dt / dx, c0 = sqrt(5/3) = 1.29099; dt <= 8.069e-4, 619.7 pasos, y el
+  primer multiplo de 40 es N = 640 (384 pasos en [0, T_p], 16 por intervalo; CFL en
+  reposo 0.2905).
+- Tope del caso fuerte (N = 2480, CFL <= 0.4): |u| + 1.125 c <= 0.4 dx / dt = 7.75.
+- dy = dx frente a dy = 8 dx, mismo dt: resultado identico BIT A BIT (diferencia 0), no
+  solo a redondeo: con el estado uniforme en y, el barrido en y resta flujos iguales
+  (F[j+1] - F[j] = 0 exacto) y devuelve el mismo estado.
+- Con E_tot = 0: identico bit a bit a `simulate` (se suma 0.0).
+- Balance de energia, masa y momento: a redondeo, error absoluto < 1e-12 (cota del test).
+- Simetria respecto a x = 0.5: a redondeo, < 1e-12. Es la prediccion menos segura: no se
+  ha comprobado antes que HLLC + van Albada mantengan la simetria especular a lo largo
+  de cientos de pasos con la fuente.
+- Checkpointing: mismo valor bit a bit; gradiente igual a mejor que 1e-12 relativo (en la
+  base, 1e-15).
+
+Medido (G1.1, malla reducida 64 x 4, 160 pasos, theta aleatorio; `tests/test_drive.py`,
+`16 passed in 77.70s`). Las siete predicciones se cumplen:
+
+| Comprobacion | E_tot = 1e-3 | E_tot = 0.05 | Cota del test |
+|---|---|---|---|
+| Balance E(T) - E(0) - E_tot | 1.1e-16 | 4.2e-17 | 1e-12 |
+| Masa, variacion | 4.3e-17 | -9.9e-17 | 1e-12 |
+| Momento total en x | 7.5e-20 | -1.1e-18 | 1e-12 |
+| Simetria respecto a x = 0.5 (maximo) | 6.7e-15 | 1.2e-14 | 1e-12 |
+| dy = dx frente a dy = 8 dx (maximo) | 0 (bit a bit) | 0 (bit a bit) | 1e-12 |
+
+- N = 640 con dy = 8 dx (1120 con dy = dx); 384 pasos en [0, T_p], 16 por intervalo; CFL
+  en reposo 0.2905; tope del caso fuerte 7.75. Como se predijo.
+- Con E_tot = 0, identico bit a bit a `simulate` (estado inicial no trivial).
+- Checkpointing: valor identico bit a bit; gradiente, diferencia relativa 3.5e-15 con el
+  tramo por defecto y 0 con tramo 7.
+- No previsto en el plan: los tests nuevos tardan 78 s (se estimo ~1 min), casi todo
+  compilacion; la bateria completa pasara de ~613 s a ~690 s.
+
+### G1.2 y G1.3 Caso debil (predicciones, escritas antes de medir)
+- Calibracion de E_tot (sobrepresion maxima en todo el dominio ~1 % con toda la energia
+  en un intervalo): sin expansion seria dp = (gamma - 1) E_tot g_max, con
+  g_max = 1 / (0.03 sqrt(2 pi)) = 13.3, es decir E_tot = 1.13e-3. Durante los 0.0125 del
+  intervalo parte de la presion ya se ha ido (la onda recorre 0.54 anchuras): factor
+  ~0.95. Prediccion: E_tot entre 1.1e-3 y 1.3e-3 (valor central 1.2e-3). El valor se
+  redondea a dos cifras y se congela.
+- Tiempo de un gradiente (640 pasos, con checkpointing): entre 1 y 3 s (en el plan,
+  1.5-3 s con 1120 pasos).
+- Gradiente frente a diferencias finitas (G1.2): prediccion de que NO cumple 1e-6 en
+  h = 1e-7 y queda cerca del limite en 1e-6, por redondeo y no por ramas. La perdida es
+  -(rho_c - 1) / escala con escala ~ 1e-3: el redondeo de rho_c (~1e-16 a 1e-15) pasa a
+  ~1e-12 en la perdida, y la diferencia centrada lo divide por 2h: ~5e-6 en h = 1e-7,
+  ~5e-7 en h = 1e-6, frente a un gradiente de orden 0.1-1. Con h entre 1e-5 y 1e-3
+  deberia cumplir con margen (flujo suave, perturbaciones del estado ~ 1e-2 h).
+- Suma de las 24 componentes del gradiente: 0 a redondeo (< 1e-10 de la mayor).
+- Instante optimo: (a) a mano t* = 0.1127; (b) argmax de G_k = intervalo 10 (contando
+  desde 1), con G_10 / G_9 ~ 1.005: empate; el retraso de un paso de la fuente puede
+  decidirlo hacia el 9; (c) el maximo del reparto de Adam cae en el 9 o el 10 y la
+  fraccion de energia en los dos intervalos mayores crece con las iteraciones.
+- Linealidad: rho_c - 1 del reparto uniforme frente a la media de los G_k, desviacion
+  < 1 % (cota fijada: 3 %).
+- Mejor pulso cuadrado (300 casos): duracion de UN intervalo, el del argmax de G_k. En
+  regimen lineal rho_c - 1 es la media de los G_k del pulso, y ninguna media supera al
+  maximo. Consecuencia que se predice: en el caso debil Adam NO supera al mejor
+  cuadrado; se acerca a el por debajo.
+
+Medido (calibracion): E_tot = 1.1814e-3 da el 1 % exacto (prediccion 1.1e-3 a 1.3e-3:
+cumplida); se congela `GIRO_E_WEAK = 1.2e-3` (sobrepresion maxima 1.016 %). La
+sobrepresion maxima es la misma con la energia en cualquiera de los 24 intervalos.
+
+Medido (G1.2, `python run_all.py giro_grad`, `results/giro_grad.json`; 640 pasos, perdida
+normalizada, gradiente completo de las 24 incognitas, con checkpointing):
+
+| h | error, theta uniforme | error, theta aleatorio | error que explica el ruido |
+|---|---|---|---|
+| 1e-1 | 1.27e-3 | 8.9e-4 | 9e-11 |
+| 1e-2 | 1.27e-5 | 8.9e-6 | 9e-10 |
+| 1e-3 | 1.27e-7 | 8.9e-8 | 9e-9 |
+| 3.16e-4 | 4.9e-8 | 3.0e-8 | 2.8e-8 |
+| 1e-4 | 1.4e-7 | 1.1e-7 | 9e-8 |
+| 1e-5 | 6.1e-7 | 7.7e-7 | 9e-7 |
+| 1e-6 (requisito) | 7.1e-6 | 8.4e-6 | 9e-6 |
+| 3.16e-7 (requisito) | 3.5e-5 | 2.5e-5 | 2.8e-5 |
+| 1e-7 (requisito) | 8.1e-5 | 9.3e-5 | 9e-5 |
+| 1e-8 | 1.0e-3 | 7.1e-4 | 9e-4 |
+
+- El gradiente NO cumple 1e-6 en ninguno de los tres h del requisito de la base. Cumple
+  (< 1e-6) en h de 1e-5 a 1e-3 (uniforme) y de 1e-5 a 3.16e-3 (aleatorio).
+- Por encima de 1e-3 el error es h^2 limpio (x100 por decada): no hay meseta de ramas.
+- Por debajo de 1e-4 crece como 1 / h. Causa medida: redondeo. El ruido de la perdida
+  (residuo respecto a la prediccion lineal con perturbaciones de 1e-9) tiene desviacion
+  tipica 8.1e-13, que son 4.5 eps en rho_c; el error que ese ruido explica,
+  sqrt(K) sigma / (sqrt(2) h |g|), coincide con el medido en todos los h <= 1e-4 (ultima
+  columna). La perdida resta 1 a rho_c y divide por 1.24e-3: amplifica el redondeo ~800
+  veces.
+- Prediccion: acertada en el mecanismo y en "h = 1e-7 no cumple", fallada en la magnitud
+  (prediccion 5e-7 en h = 1e-6 y 5e-6 en 1e-7; medido 7e-6 y 8e-5, unas 15 veces mas).
+  Error de la prediccion: use sigma / (2 h) para UNA componente con gradiente de orden 1
+  y olvide el factor sqrt(24) / |g| = 16 de la norma del gradiente completo.
+- Suma de las 24 componentes del gradiente / mayor componente: -9.2e-16 y -6.3e-16.
+- Tiempo: gradiente 1.82 s, simulacion 0.218 s (cociente 8.4). Prediccion 1-3 s: cumplida.
+- Error de planificacion de Claude: se supuso que `jax.vmap` aceleraria los barridos. La
+  parte tardo 576 s: cada lote de 48 simulaciones con `vmap` tarda ~19 s, mas que 48
+  simulaciones sueltas (48 x 0.22 = 10.5 s). En esta malla y en CPU, `vmap` no ahorra
+  tiempo; el coste de G1.3 y G2.3 se recalcula con este dato antes de lanzarlos.
+
+### G1.3 Configuracion de Adam (fijada antes de lanzar, con el tiempo medido en G1.2)
+- Adam con paso constante 0.05 desde theta = 0, 500 iteraciones (1.82 s por gradiente:
+  ~15 min). No se alarga para forzar ningun resultado.
+- Prediccion: Adam mueve cada theta ~0.05 por iteracion mientras el signo de su gradiente
+  no cambie, asi que al final las diferencias entre thetas son de hasta ~25 y la fraccion
+  de energia en los dos intervalos mayores pasa del 99 %; el reparto acaba casi entero en
+  UN intervalo (el 9 o el 10).
+
+Medido (G1.3, `python run_all.py giro_debil`, 968 s, de ellos Adam 840 s;
+`results/giro_debil.json`, figura `results/giro_debil.png`):
+
+| Camino | Resultado |
+|---|---|
+| (a) a mano | t* = 0.1127, frontera entre los intervalos 9 y 10 |
+| (b) respuesta lineal G_k | argmax en el intervalo 10; segundo, el 9; G_10 / G_9 = 1.0352 |
+| (c) Adam, 500 iteraciones | maximo en el intervalo 10 (99.05 % de la energia); segundo, el 9 |
+
+- G_k / media en los intervalos 6 a 13: 1.05, 2.10, 3.43, 4.44, 4.59, 3.79, 2.39, 1.10: parecido
+  en los intervalos 8 a 11, como se esperaba.
+- Prediccion "argmax = 10": cumplida. Prediccion "cociente ~1.005, empate legitimo":
+  FALLADA. El cociente es 1.035 y la desviacion de linealidad 0.116 %, asi que
+  1.035 > 1.0012 y el empate NO es legitimo: se exige que el maximo de Adam coincida con
+  el argmax, y coincide (intervalo 10).
+  Lo medido sobre ese fallo: el maximo de G_k (parabola en log G de los intervalos 9 a 11)
+  esta en t = 0.1144, 0.0017 (2.2 pasos del solver) mas tarde que t* a mano, y la anchura
+  temporal ajustada es 0.0262 frente a anchura / c0 = 0.0232. La estimacion a mano no
+  tenia en cuenta nada que desplazara el maximo; la causa del desplazamiento no se ha
+  medido.
+- Fraccion de energia en los dos intervalos mayores (contiguos, 9 y 10), cada 50
+  iteraciones: 0.083, 0.599, 0.946, 0.983, 0.991, 0.995, 0.996, 0.997, 0.998, 0.998,
+  0.9984. Crece siempre; la perdida baja de forma monotona de -1 a -4.584. Prediccion
+  (> 99 %, casi todo en un intervalo): cumplida.
+- Linealidad: rho_c - 1 del reparto uniforme 1.238552e-3 frente a la media de los G_k
+  1.237114e-3: desviacion +0.116 % (prediccion < 1 %, cota 3 %). En los 300 pulsos
+  cuadrados, la mayor diferencia con la media de sus G_k es el 0.61 % del mayor G_k.
+- Mejor pulso cuadrado de los 300: intervalo 10, duracion 1 (el argmax de G_k, como se
+  predijo), rho_c - 1 = 5.6824e-3. Adam: 5.6772e-3, cociente 0.99909: en el caso debil la
+  optimizacion NO supera al mejor cuadrado, se acerca por debajo (prediccion cumplida).
+- Malla de produccion, toda la energia en el intervalo 10: balance de energia 9.0e-17,
+  masa -1.1e-16, momento en x -1.6e-19, simetria respecto a x = 0.5 1.2e-14, uniformidad
+  en y 0. Sobrepresion maxima 1.016 %, CFL maximo 0.292, rho minima 0.9937, p minima
+  0.99999. Sin avisos.
+- Entropia central final (p / rho^gamma): 1.0000000183 (Adam), 1.0000000185 (mejor
+  cuadrado), 1.00000000007 (uniforme).
+- Error de Claude en el primer resultado guardado: la "desviacion maxima de los cuadrados
+  respecto a la prediccion lineal" se calculo como cociente y dio 2.7, porque en los
+  pulsos tempranos G_k es practicamente 0 (cociente de dos numeros ~1e-9). Detectado al
+  leer el JSON. Ahora es la diferencia en unidades del mayor G_k (0.61 %), recalculada
+  sobre los datos guardados sin repetir simulaciones.
+
+### Dos medidas antes de G2 (predicciones, escritas antes de medir)
+1. Gradiente sin h: `jax.grad` (modo inverso, con checkpointing) frente a `jax.jacfwd`
+   (modo directo) en los dos theta de G1.2. Prediccion: diferencia relativa
+   ||g_inv - g_dir|| / ||g_inv|| < 1e-10 (del orden de 1e-13 a 1e-11: la perdida
+   amplifica el redondeo ~800 veces).
+2. Desplazamiento del maximo de G_k. Hipotesis (de la revision): la onda de amplitud
+   finita viaja mas rapido que c0, a c0 + (gamma + 1) / 2 * u, y por eso el optimo esta en
+   una emision posterior a t*. Medida: toda la energia en el intervalo 10, instante del
+   maximo de rho_c(t) (parabola por los tres pasos mayores) con E_tot, E_tot / 10 y
+   E_tot / 100; la simulacion se alarga a T = 0.625 (800 pasos, mismo dt) porque el maximo
+   puede caer despues de 0.5. Desplazamiento = 0.5 / c0 - tiempo de viaje (desde el centro
+   del intervalo, 0.11875).
+   Prediccion: desplazamiento = a E_tot + b. Estimacion de a E_tot para E_tot = 1.2e-3:
+   cada onda lleva la mitad de la sobrepresion (~0.5 %), u_pico ~ 0.005 / c0 = 3.9e-3,
+   y (gamma + 1) / 2 * u_pico / c0 * 0.5 / c0 = 1.55e-3 (lo observado en G_k: 1.7e-3).
+   b (parte numerica): |b| < un paso (7.8e-4), probablemente negativo.
+   Con tres energias solo se podra decir "compatible con". Si no sale una recta, queda
+   como causa no medida.
+
+Medido (`python run_all.py giro_medidas`, 52 s, `results/giro_medidas.json`):
+
+1. Modo inverso frente a modo directo (sin h), caso debil: diferencia relativa en norma
+   3.1e-15 (theta uniforme) y 4.9e-15 (theta aleatorio); peor componente 3.3e-15 y
+   4.6e-15. Prediccion (< 1e-10): cumplida con mucho margen. El gradiente de `jax.grad`
+   es correcto a redondeo; lo que no cumple 1e-6 en h pequenos es la diferencia finita.
+2. Llegada al centro con toda la energia en el intervalo 10 (T = 0.625, 800 pasos):
+
+| E_tot | instante del maximo | tiempo de viaje | velocidad / c0 | desplazamiento | u del pico | estimacion (gamma+1)/2 u/c0 0.5/c0 |
+|---|---|---|---|---|---|---|
+| 1.2e-3 | 0.50430 | 0.38555 | 1.00453 | +1.75e-3 | 3.95e-3 | 1.58e-3 |
+| 1.2e-4 | 0.50501 | 0.38626 | 1.00268 | +1.04e-3 | 4.03e-4 | 1.61e-4 |
+| 1.2e-5 | 0.50512 | 0.38637 | 1.00240 | +9.27e-4 | 4.04e-5 | 1.62e-5 |
+
+   - Ajuste desplazamiento = a E_tot + b: a = 0.677, b = +9.4e-4 (+1.2 pasos); residuos
+     de los tres puntos -1.7e-6, +1.9e-5 y -1.7e-5 (un 2 % de la parte que depende de la
+     energia). Con tres energias: compatible con una recta.
+   - a es 0.51 veces la estimacion de la hipotesis (1.317). La parte que depende de la
+     amplitud tiene el signo previsto, pero la mitad del tamano estimado: en E_tot = 1.2e-3
+     son 8.1e-4 de los 1.75e-3, el 46 %.
+   - El resto, b = +9.4e-4, NO depende de la amplitud y es positivo. Prediccion de Claude
+     sobre b ("|b| < un paso, probablemente negativo"): fallada en el signo y en el tamano.
+   - Conclusion: la velocidad de amplitud finita es compatible con algo menos de la mitad
+     del desplazamiento del maximo de G_k; la otra mitad es independiente de la amplitud
+     y su causa NO se ha medido. No se investiga mas.
+   - Con E_tot = 1.2e-3 el maximo de rho_c llega en t = 0.5043, despues de T = 0.5.
+
+### G2.1 Pulso fuerte (predicciones, escritas antes de medir; inicio de G2: 14:13)
+Caso fuerte con N = 2480 pasos (el mayor multiplo de 40 por debajo de 2500; 62 pasos por
+intervalo), tope |u| + 1.125 c <= 7.75.
+- Que limita E_tot: la zona calentada, no el centro (alli sube la velocidad del sonido:
+  p alta y rho baja; en x = 0, u = 0 por simetria, asi que el tope es c <= 6.9).
+- E_tot maximo admisible: entre 0.2 y 1.5 (valor central 0.5). Estimacion gruesa: a
+  volumen constante p = 1 + (gamma - 1) E_tot g_max = 1 + 8.9 E_tot daria E_tot <= 3; la
+  zona se vacia mientras se calienta y eso lo baja.
+- El caso mas desfavorable para el CFL puede NO ser el de un solo intervalo: un pulso
+  largo sigue calentando una zona ya vaciada. Se comprueban los 24 de un intervalo y los
+  300 cuadrados.
+- Mach del choque al llegar al centro, con el mejor cuadrado en el E_tot elegido: entre
+  1.2 y 1.5. Compresion central rho_c(T): entre 1.5 y 2.2, lejos de los limites 4 y 10.
+- Rankine-Hugoniot: el salto de densidad medido detras del choque coincide con el que da
+  su velocidad medida a mejor que un 5 %.
+- El choque del ultimo intervalo NO llega al centro antes de T (necesitaria Mach medio
+  > 1.94 para recorrer 0.5 en 0.2): no se alarga la ventana.
+
+Medido (G2.1, `python run_all.py giro_barrido`, 975 s, `results/giro_barrido.json`; N = 2480,
+mejor pulso cuadrado buscado para cada E_tot entre todos los pares (inicio, duracion)):
+
+| Ventana | E_tot | mejor cuadrado (inicio, duracion) | rho_c(T) | s_c | Mach al llegar | llegada | CFL max. de todos los cuadrados | rho min. | llega el ultimo intervalo | admisible |
+|---|---|---|---|---|---|---|---|---|---|---|
+| T_p = 0.3, K = 24 | 0.2 | 16, 2 | 1.594 | 1.0095 | 1.239 | 0.4814 | 0.130 | 0.398 | no | si |
+| | 0.4 | 17, 5 | 1.939 | 1.0258 | 1.345 | 0.4843 | 0.181 | 0.194 | no | si |
+| | 0.8 | 20, 5 | 2.468 | 1.0720 | 1.545 | 0.4850 | 0.331 | 0.064 | SI | si |
+| | 1.2 | 24, 1 | 2.743 | 1.1205 | 1.711 | 0.4801 | 0.530 | 0.027 | si | no |
+| T_p = 0.45, K = 36 | 0.4 | 17, 5 | 1.939 | 1.0258 | 1.345 | 0.4843 | 0.189 | 0.179 | no | si |
+| | 0.8 | 20, 5 | 2.468 | 1.0720 | 1.545 | 0.4850 | 0.375 | 0.051 | no | si |
+| | 0.9 | 19, 7 | 2.580 | 1.0665 | 1.493 | 0.4836 | 0.435 | 0.039 | no | no |
+| | 1.0 | 21, 5 | 2.682 | 1.0978 | 1.627 | 0.4853 | 0.502 | 0.030 | no | no |
+| | 1.2 | 21, 6 | 2.889 | 1.1156 | 1.646 | 0.4847 | 0.656 | 0.018 | no | no |
+
+- p minima 0.9999 en todos los casos; ningun valor no fisico en este barrido. (En una
+  exploracion previa, fuera de `run_all.py`, con E_tot = 3.2 a 6.4 y K = 24 si aparecieron
+  NaN y valores negativos en 1, 64 y 105 de los 300 cuadrados.)
+- Eleccion. En la ventana del caso debil el mayor E_tot admisible del barrido es 0.8, y
+  alli el choque del ultimo intervalo SI llega al centro antes de T (rho_c - 1 = 0.45 con
+  toda la energia en el intervalo 24). Por tanto, CAMBIO respecto al caso debil: solo en
+  el caso fuerte, ventana T_p = 0.45 con K = 36 (mismo Dt_k = 0.0125, 62 pasos por
+  intervalo). Con esa ventana: E_tot = 0.8 (CFL maximo 0.375); 0.9 ya no cumple (0.435).
+  El barrido va de 0.1 en 0.1 alrededor del limite: no se ha afinado mas.
+- Criterio usado para "admisible", distinto de la letra del encargo: CFL <= 0.4 y sin
+  valores no fisicos en TODOS los pulsos cuadrados (666), no solo en los de un intervalo.
+  Motivo medido: el caso mas desfavorable para el CFL no es un solo intervalo (0.227 con
+  E_tot = 0.8) sino el pulso que ocupa toda la ventana (0.375), que sigue calentando una
+  zona ya vaciada. Con el criterio de un solo intervalo se habria elegido un E_tot en el
+  que el reparto uniforme, que es una de las partidas, incumple el CFL.
+- Que limita E_tot: la zona calentada. Con el pulso de CFL maximo (toda la ventana), CFL
+  local maximo 0.375 en x = 0.998, t = 0.450, con rho minima 0.051 y c maxima 6.45; en el
+  centro (|x - 0.5| < 0.1), 0.093, con c maxima 1.46.
+- Rankine-Hugoniot, mejor cuadrado con E_tot = 0.8: velocidad del frente entre x = 0.38 y
+  0.46, 1.9944, Mach 1.5449; salto de densidad medido detras del frente 1.7353, el de ese
+  Mach 1.7723: -2.1 %. Mach segun el salto de presion medido, 1.5206 (-1.6 %). El estado
+  de detras se toma 6 celdas por detras de la punta y no es uniforme.
+- El Mach no crece de forma monotona con E_tot (1.545, 1.493, 1.627 en 0.8, 0.9, 1.0)
+  porque el mejor cuadrado cambia de forma entre energias.
+
+Predicciones de G2.1:
+- "Limita la zona calentada": cumplida. "E_tot maximo entre 0.2 y 1.5": cumplida (0.8).
+- "El caso peor para el CFL puede no ser el de un intervalo": cumplida.
+- "Rankine-Hugoniot a mejor que un 5 %": cumplida (-2.1 %).
+- "Mach entre 1.2 y 1.5": fallada por poco (1.545). "Compresion entre 1.5 y 2.2":
+  fallada (2.47).
+- "El choque del ultimo intervalo no llega antes de T": FALLADA (llega con E_tot = 0.8;
+  la estimacion suponia Mach medio < 1.94 y no conto con que cerca de la fuente el
+  frente es mucho mas rapido). Consecuencia: ventana alargada.
+- Error de planificacion ya anotado (vmap): los barridos se lanzan como simulaciones
+  sueltas en 8 hilos (8 simulaciones en 1.6 s frente a 8.6 s en serie; resultados
+  identicos bit a bit en rho_c).
+
+Medido (G2.2, `python run_all.py giro_grad_fuerte`, 346 s, `results/giro_grad.json`, bloque
+`fuerte`; E_tot = 0.8, T_p = 0.45, K = 36, 2480 pasos; gradiente completo de las 36
+incognitas, con checkpointing):
+
+| h | theta uniforme | mejor cuadrado (con un 1 % repartido) |
+|---|---|---|
+| 1e-2 | 1.1e-2 | 4.7e-4 |
+| 1e-3 | 1.9e-4 | 8.6e-5 |
+| 1e-4 | 2.0e-6 | 1.3e-7 |
+| 1e-5 | 3.9e-8 | 6.0e-8 |
+| 1e-6 | 7.7e-8 | 7.6e-7 |
+
+- Ventana de h (de los cinco medidos) con error < 1e-6: 1e-5 y 1e-6 con theta uniforme;
+  1e-4, 1e-5 y 1e-6 con el mejor cuadrado. No se han medido h menores que 1e-6.
+- Modo inverso frente a modo directo (sin h): 6.5e-15 (uniforme) y 1.7e-14 (cuadrado).
+- Suma de las componentes / mayor componente: -2.5e-16 y -4.3e-14.
+- Tiempo: gradiente con checkpointing 7.30 s, simulacion 0.773 s (cociente 9.4). Sin
+  checkpointing harian falta ~12 GB (estimacion con 157 estados por paso; el equipo tiene
+  7 GB libres): no se mide. En el caso debil (640 pasos), donde si cabe: 1.89 s con
+  checkpointing y 2.29 s sin el. Se usa el gradiente con checkpointing.
+- Error de proceso de Claude: esta medida se lanzo SIN escribir antes su prediccion (la
+  regla es prediccion escrita antes de cada medida). No hay prediccion previa de G2.2; no
+  se reconstruye una despues de ver los numeros.
+- La partida "mejor cuadrado" no es el cuadrado exacto: lleva un 1 % de la energia
+  repartido por igual entre los 36 intervalos. Con el cuadrado exacto el softmax esta
+  saturado y el gradiente respecto a los intervalos apagados es nulo.
+
+### G2.3 Optimizacion del pulso fuerte (configuracion y predicciones, antes de lanzar)
+- Metodo: L-BFGS (optax.lbfgs, memoria 10, busqueda lineal de zoom), partidas en serie:
+  mejor cuadrado, uniforme, rampa, aleatoria. Presupuesto: 75 min (4500 s) en total,
+  1125 s por partida. Con 7.3 s por gradiente, ~1.1 evaluaciones por iteracion y 0.8 s de
+  la simulacion de control de cada iteracion (~9 s por iteracion): 110 iteraciones por
+  partida, fijadas ahora. Si una partida agota su parte del presupuesto, se corta.
+- Plan B (decidido en la revision): si la busqueda lineal pasa de 5 evaluaciones por
+  iteracion de media o la perdida no baja en 10 iteraciones, Adam (paso 0.05) desde el
+  mejor cuadrado y desde uniforme con el presupuesto que quede.
+- Prediccion, forma: SI, rampa creciente. Potencia nula al principio, un tramo activo
+  que acaba entre los intervalos 22 y 26, potencia creciente dentro del tramo y maximo
+  al final (centro de energia del tramo activo > 0.5): primero una compresion debil y
+  despues ondas mas fuertes que la alcanzan cerca del centro.
+- Prediccion, numeros: rho_c del optimo entre 2.8 y 3.3 (mejor cuadrado: 2.468); s_c
+  entre 1.03 y 1.06 (mejor cuadrado: 1.072). Criterio de exito (mas densidad y menos
+  entropia que el mejor cuadrado): se cumple.
+- Prediccion, partidas: cuadrado, uniforme y rampa acaban a menos de un 2 % entre si en
+  rho_c, pero NO en el mismo pulso (diferencias de fraccion > 0.01): 110 iteraciones no
+  bastan para converger. La aleatoria, peor o igual.
+- Prediccion, metodo: menos de 2 evaluaciones por iteracion de media; no hace falta el
+  plan B. CFL maximo del optimo < 0.4.
+
+Medido (G2.3, `python run_all.py giro_fuerte`, 4518 s; `results/giro_fuerte.json`, figura
+`results/giro_fuerte.png`). Presupuesto de 75 min agotado; las dos ejecuciones de Adam
+NO han convergido.
+
+| Ejecucion | Iteraciones | Evaluaciones | Tiempo | rho_c(T) | s_c | CFL max. | rho min. | norma del gradiente al final |
+|---|---|---|---|---|---|---|---|---|
+| Mejor cuadrado del barrido (referencia) | - | - | - | 2.4683 | 1.0720 | 0.232 | 0.192 | - |
+| L-BFGS desde el mejor cuadrado | 70 | 132 | 1019 s | 2.5356 | 1.0423 | 0.236 | 0.190 | 4.3e-10 |
+| Plan B: Adam desde el mejor cuadrado | 211 | 211 | 1730 s | 2.5919 | 1.0093 | 0.295 | 0.115 | 1.3e-2 |
+| Plan B: Adam desde uniforme | 207 | 207 | 1699 s | 2.4712 | 1.0429 | 0.230 (0.375 en la partida) | 0.051 en la partida | 1.4e-2 |
+
+(Norma del gradiente en las partidas: 0.099 en el mejor cuadrado y 0.313 en uniforme.)
+
+- Plan B activado en la primera partida. L-BFGS cumplio la condicion "la perdida no baja
+  en 10 iteraciones" en la iteracion 70. Medido despues: no era un atasco de la busqueda
+  lineal (1.89 evaluaciones por iteracion de media, maximo 20 en una) sino CONVERGENCIA a
+  un punto estacionario: la norma del gradiente alli es 4.3e-10 (0.099 en la partida) y
+  rho_c no cambia desde la iteracion 60. Ese punto tiene la energia en tres intervalos
+  (57 % en el 20, 12 % en el 23, 31 % en el 24) y el resto con fraccion ~0: con softmax,
+  un intervalo apagado tiene gradiente nulo. La condicion del plan B, tal como se fijo,
+  no distingue convergencia de atasco; se aplico tal cual.
+- Consecuencia: las partidas "rampa" y "aleatoria" NO se han ejecutado (ni con L-BFGS ni
+  con Adam): el plan B las sustituyo por Adam desde el mejor cuadrado y desde uniforme.
+- Mejor resultado: Adam desde el mejor cuadrado. rho_c = 2.5919 frente a 2.4683 del mejor
+  cuadrado (+5.0 %) y s_c = 1.0093 frente a 1.0720. Criterio de exito fijado de antemano
+  (mas densidad y menos entropia central que el mejor cuadrado con la misma energia):
+  CUMPLIDO. Sigue subiendo al cortar (+1e-4 por iteracion en las ultimas 10).
+- Adam desde uniforme llega a 2.4712 (+0.1 % sobre el mejor cuadrado) con s_c = 1.0429, y
+  tambien sigue subiendo (+1.7e-4 por iteracion).
+- Las ejecuciones NO acaban en el mismo pulso: diferencia maxima de fraccion entre ellas
+  0.43, 0.45 y 0.56; rho_c entre 2.471 y 2.592 (4.8 % de diferencia).
+- Forma del mejor resultado: energia entre los intervalos 10 y 24 (99.95 %), nada antes
+  de t = 0.11 ni despues de 0.30; maximo en el ultimo intervalo activo (el 24, 30.4 %);
+  centro de energia del tramo activo en 0.77 (0 = principio, 1 = final). Fracciones (%)
+  de los intervalos 12 a 24: 0.6, 2.6, 6.6, 2.0, 1.2, 2.7, 11.3, 0.4, 14.4, 5.2, 9.5,
+  12.8, 30.4. Creciente en conjunto, NO monotona (10 subidas y 4 bajadas).
+- Choque de cabeza y Rankine-Hugoniot:
+  - Mejor cuadrado: Mach al llegar al centro 1.545, llegada en t = 0.4850; un choque de
+    ese Mach comprime 1.772 y con su reflexion 2.861 (s = 1.0844). Medido en T = 0.5:
+    2.468 y s_c = 1.072 (T llega 0.015 despues del choque; la ventana no esta toda
+    detras del choque reflejado).
+  - Mejor resultado: el frente de cabeza es debil, Mach 1.113 (llegada 0.4784); un choque
+    de ese Mach y su reflexion darian solo 1.355 (s = 1.0017). La densidad medida, 2.592,
+    es casi el doble: la compresion no la hace un choque y su reflexion, sino una
+    sucesion de ondas detras del frente de cabeza, con entropia central 1.0093. El
+    seguimiento del frente es aqui menos fiable (residuo del ajuste 2.1e-3 frente a
+    2.0e-4 en el cuadrado; salto de densidad medido un 6 % mayor que el de su Mach).
+  - Contexto: limites de Mach infinito con gamma = 5/3, 4 (un choque) y 10 (con
+    reflexion). Los dos casos quedan muy lejos.
+- Sin valores no fisicos en ninguna iteracion (rho minima 0.051, p minima 0.99997); CFL
+  maximo 0.375, en la partida uniforme. No se hace G2.4 (van Leer).
+
+Predicciones de G2.3:
+- "Rampa creciente, tramo activo que acaba entre los intervalos 22 y 26, maximo al final,
+  centro de energia > 0.5": cumplida (acaba en el 24, maximo en el 24, 0.77), con el
+  matiz de que no es monotona.
+- "rho_c entre 2.8 y 3.3": FALLADA (2.592; la optimizacion no ha convergido, asi que no
+  se sabe cuanto falta). "s_c entre 1.03 y 1.06": FALLADA, es menor (1.0093).
+- "Criterio de exito: se cumple": cumplida.
+- "Las partidas acaban a menos de un 2 % entre si pero no en el mismo pulso": la primera
+  mitad FALLADA (4.8 %), la segunda cumplida; solo hay dos partidas distintas.
+- "Menos de 2 evaluaciones por iteracion; no hace falta el plan B": la primera mitad
+  cumplida (1.89), la segunda FALLADA.
+- "CFL maximo del optimo < 0.4": cumplida (0.295).
+- Error de Claude en la figura: la primera version rotulaba el mejor resultado como
+  "L-BFGS" y el panel de la historia como "cuatro partidas"; es Adam y son tres
+  ejecuciones. Detectado al mirar la figura; corregido antes del commit.
+
+## Giro, sesion autonoma (2026-12-05, desde las 16:20)
+
+### Punto 1. Condiciones de optimo en el simplex (prediccion, antes de medir)
+En el simplex (sum s_k = 1, s_k >= 0), un maximo local de rho_c exige la misma derivada
+d rho_c / d P_k en todos los intervalos activos y una derivada menor o igual en los
+apagados. Se calcula d rho_c / d P_k (respecto a la potencia de cada intervalo, no a
+theta) en los tres puntos finales de G2.3. lambda = media de las derivadas de los
+activos (s_k > 1e-3) ponderada por s_k.
+- Hipotesis (de la revision): L-BFGS se paro por saturacion del softmax, no en un optimo.
+- Prediccion: en el punto de L-BFGS SI hay algun intervalo con s_k < 1e-3 con derivada
+  mayor que lambda (probablemente entre los intervalos 19 y 23, junto a los activos), y la
+  diferencia entre la mayor y la menor derivada de sus tres intervalos activos es
+  practicamente nula (< 1e-6 de lambda), porque alli el gradiente en theta es 4e-10.
+  Conclusion esperada: artefacto de la parametrizacion.
+- En los dos puntos de Adam (no convergidos): diferencia entre activos del orden del 10 %
+  de lambda y tambien algun apagado por encima de lambda.
+
+Medido (punto 1, `python run_all.py giro_simplex`, 36 s, `results/giro_simplex.json`):
+
+| Punto final | Intervalos activos (s_k > 1e-3) | lambda | Mayor exceso de un apagado sobre lambda | Apagados por encima de lambda | Mayor - menor derivada entre activos |
+|---|---|---|---|---|---|
+| L-BFGS (mejor cuadrado) | 20, 23, 24 | 0.02376 | +0.00856 (+36 %) en el intervalo 10 (s = 1.1e-12) | 12: del 8 al 19 | 9.9e-12 (4.2e-10 de lambda) |
+| Adam (mejor cuadrado) | del 10 al 24 | 0.01916 | -0.00298 (-16 %) en el intervalo 9 (s = 3.3e-4) | ninguno | 1.4e-3 (7.2 % de lambda); mayor en el 22, menor en el 10 |
+| Adam (uniforme) | 10, 11 y del 16 al 24 | 0.01642 | +0.00382 (+23 %) en el intervalo 13 (s = 3.7e-4) | 4: del 12 al 15 | 6.2e-3 (38 % de lambda); mayor en el 20, menor en el 10 |
+
+(Derivadas d rho_c / d P_k, densidad por unidad de potencia de un intervalo.)
+
+- Conclusion: el punto de L-BFGS NO es un optimo del simplex, es un artefacto de la
+  parametrizacion. Entre sus tres intervalos activos las derivadas son iguales (4e-10 de
+  lambda), pero doce intervalos apagados (del 8 al 19) tienen una derivada mayor que
+  lambda, hasta un 36 %: pasarles energia subiria rho_c. El softmax no puede: con
+  s_k ~ 1e-12 el gradiente respecto a theta_k es s_k veces esa diferencia. Hipotesis de
+  la revision: confirmada.
+- Los dos puntos de Adam tampoco son optimos (no han convergido): entre sus activos las
+  derivadas difieren un 7 % y un 38 % de lambda. En el de Adam desde el mejor cuadrado
+  ningun apagado supera a lambda; en el de uniforme, cuatro (del 12 al 15).
+- Prediccion: cumplida en lo esencial (hay apagados por encima de lambda; dispersion
+  entre activos < 1e-6 en L-BFGS; Adam sin converger). Fallos de detalle: los intervalos
+  no son "entre el 19 y el 23" sino del 8 al 19, con el maximo en el 10; en Adam desde el
+  mejor cuadrado no hay ningun apagado por encima de lambda (se predijo que si); y la
+  dispersion de Adam desde uniforme es del 38 %, no "del orden del 10 %".
+
+### Punto 2. Partida rampa con Adam (prediccion, antes de lanzar)
+Adam (paso 0.05) desde la rampa (fraccion proporcional a k, k = 1..36), 211 iteraciones
+(las de Adam desde el mejor cuadrado; la de uniforme hizo 207), sin alargar. Limite 40 min.
+- Prediccion, forma: SI acaba en una rampa creciente (tramo activo que termina en el
+  intervalo 24 +- 1, centro de energia del tramo activo > 0.5), pero NO en el mismo pulso
+  que Adam desde el mejor cuadrado: distancia maxima de fracciones > 0.1.
+- Prediccion, numeros: rho_c entre 2.40 y 2.55, por debajo de Adam desde el mejor
+  cuadrado (2.592): la rampa empieza con el 54 % de la energia despues del intervalo 24,
+  que no llega al centro antes de T, y tiene que traerla antes, como la partida uniforme
+  (que acabo en 2.471). s_c entre 1.02 y 1.05.
+- Prediccion, CFL: el maximo se da en la partida (energia concentrada al final, sobre una
+  zona ya vaciada): entre 0.35 y 0.45. Puede pasar de 0.4 y saltar el aviso: la rampa no
+  estaba entre los 666 cuadrados con los que se eligio E_tot.
+
+Medido (punto 2, `python run_all.py giro_rampa`, 1741 s; `results/giro_fuerte_rampa.json`,
+figura nueva `results/giro_fuerte_rampa.png`; `giro_fuerte.json` y `giro_fuerte.png` no se
+tocan). Adam, paso 0.05, 211 iteraciones (1716 s), sin alargar. Tabla de G2 completa:
+
+| Ejecucion | Iteraciones | rho_c(T) | s_c | CFL max. final | CFL max. en el camino |
+|---|---|---|---|---|---|
+| Mejor cuadrado del barrido (referencia) | - | 2.4683 | 1.0720 | 0.232 | - |
+| L-BFGS desde el mejor cuadrado | 70 | 2.5356 | 1.0423 | 0.236 | 0.238 |
+| Adam desde el mejor cuadrado | 211 | 2.5919 | 1.0093 | 0.295 | 0.295 |
+| Adam desde uniforme | 207 | 2.4712 | 1.0429 | 0.230 | 0.375 |
+| Adam desde rampa | 211 | 2.4560 | 1.0490 | 0.239 | 0.366 |
+
+- La rampa sube de 1.3823 a 2.4560 y se queda un 0.5 % POR DEBAJO del mejor cuadrado
+  (con menos entropia: 1.049 frente a 1.072). No cumple por si sola el criterio de exito.
+  Sigue subiendo al cortar, mas despacio que las otras (+5.3e-5 por iteracion).
+- Forma: energia entre los intervalos 10 y 24 (99.4 %), maximo en el 22 (50 %), centro de
+  energia del tramo activo 0.85; 10 subidas y 4 bajadas.
+- Distancia maxima de fracciones: 0.41 a Adam desde el mejor cuadrado, 0.15 a Adam desde
+  uniforme, 0.57 al punto de L-BFGS. Uniforme y rampa acaban en pulsos parecidos entre si
+  (maximo en el 22, rho_c 2.471 y 2.456) y distintos del de la partida mejor cuadrado.
+- CFL maximo 0.366 (en la iteracion 1); rho minima en el camino 0.059; sin valores no
+  fisicos ni avisos.
+- Predicciones: las cuatro cumplidas (rampa creciente que acaba en el intervalo 24, pero
+  no el mismo pulso; rho_c entre 2.40 y 2.55; s_c entre 1.02 y 1.05; CFL maximo entre
+  0.35 y 0.45, en la partida). Matiz: el maximo de potencia no esta en el ultimo
+  intervalo activo sino en el 22.
+
+### Punto 3 (2026-12-05): pytest completo, README y limitaciones
+
+Prediccion (antes de lanzarlo): 131 tests (111 + 16 de `test_drive.py` + 4 de
+`test_shock.py`), todos pasan, unos 690 s (613 s de la base + 78 s de los nuevos).
+
+Medido (`env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q`,
+portatil enchufado, lanzado a las 17:01:49):
+
+    131 passed in 668.09s (0:11:08)
+
+Acierto en el numero y en que pasan; el tiempo, 22 s menos que la suma prevista.
+
+Error de Claude al escribir el README: la primera redaccion decia que el grupo `giro`
+no entra en `python run_all.py` sin argumentos. Es falso: sin argumentos se ejecutan
+todas las partes de `PARTS`, incluidas las del giro. Detectado al leer el `main` de
+`run_all.py` antes del commit; corregido en el README (no se ha cambiado el codigo).
+
+Limitaciones del giro, cada una con su medida: `report/limitaciones_giro.md`.
+
+### Punto 4 (2026-12-05): refinamiento del desplazamiento de G1. Prediccion ANTES de medir
+
+Medida: el mismo pulso de `giro_medidas` (toda la energia en el intervalo 10, E_tot / 100
+= 1.2e-5, T = 0.625), con nx = 128, 256 y 512 y el mismo CFL (400, 800 y 1600 pasos;
+8, 16 y 32 pasos por intervalo); instante del maximo de rho_c y desplazamiento
+0.5 / c0 - (t_max - t_emision). A esta amplitud la parte de amplitud finita es
+a * E_tot = 8e-6, despreciable frente a los 9.3e-4 medidos en nx = 256.
+
+Criterio, fijado antes:
+- desplazamiento que baja ~4 veces al duplicar nx (~ dx^2): error de fase del esquema;
+- baja ~2 veces (~ dx, constante en pasos del solver): error de primer orden (la fuente
+  se suma despues de cada paso, o el recorte del limitador en el maximo);
+- no cambia: no es del esquema (geometria de la fuente y de la ventana, o la estimacion).
+
+Prediccion de Claude: cambia al refinar y baja, con un factor entre 2 y 4 por cada
+duplicacion (nx = 128: entre 1.9e-3 y 3.7e-3; nx = 512: entre 2.3e-4 y 4.6e-4). Apuesta
+concreta: mas cerca de 2 (constante en pasos, ~ +1.2 pasos en las tres mallas).
+Duda escrita antes de medir: el signo. Sumar la fuente al final del paso retrasa la
+emision dt / 2 y daria desplazamiento negativo, y lo medido es positivo; por eso la
+prediccion del factor 2 es debil.
+
+Medido despues (`python run_all.py giro_refino`, 8 s, `results/giro_refino.json`):
+
+         nx   pasos  celdas   CFL     t_max     desplaz.   en pasos   rho_c max - 1
+        128    400     6   0.2905  0.503132  +2.917e-03  +1.867   5.4322e-05
+        256    800    10   0.2905  0.505121  +9.273e-04  +1.187   5.8417e-05
+        512   1600    20   0.2905  0.505878  +1.700e-04  +0.435   5.8910e-05
+       cocientes del desplazamiento: 128/256 = 3.145, 256/512 = 5.456
+       Richardson con las tres mallas: orden 1.39, limite -2.96e-04 (extrapolacion, sin residuo)
+
+- La fila de nx = 256 repite la de `giro_medidas` (+9.27e-4).
+- Acierto: el desplazamiento cambia al refinar y baja (17 veces entre 128 y 512). Segun
+  el criterio fijado antes, es error del esquema, no de la geometria ni de la estimacion.
+- Acierto a medias: el factor 128/256 (3.1) cae en el intervalo previsto; el 256/512
+  (5.5) no (nx = 512 previsto entre 2.3e-4 y 4.6e-4, medido 1.7e-4).
+- Fallo: la apuesta concreta. No es constante en pasos (+1.87, +1.19, +0.43): no es un
+  error proporcional a dt. Tampoco es dx^2 limpio (los cocientes serian 4 y 4).
+- No medido: el orden y el limite. Los dos cocientes son distintos, asi que tres mallas
+  no bastan; la extrapolacion (orden 1.39, limite -3.0e-4) no tiene residuo y no se usa
+  como resultado. No se sabe si el desplazamiento tiende a 0 o a un valor pequeno.
+- Diferencia entre mallas que no es solo resolucion: la ventana |x - 0.5| < 0.02 tiene
+  6, 10 y 20 celdas (anchura 0.047, 0.039 y 0.039): en nx = 128 es un 20 % mas ancha.
+- Primera ejecucion: la columna "celdas" salia 0 (contaba la suma de los pesos
+  normalizados, no las celdas). Corregido antes del commit; los demas numeros no cambian.
+
+### Punto 5 (2026-12-05): repeticion completa del grupo giro (`--sufijo=_rerun`)
+
+Error de proceso de Claude: la prediccion NO se escribio en este log antes de lanzar la
+repeticion. Lo unico escrito antes (commits `8e19563` y `07e3890`, README y
+`limitaciones_giro.md`) era que `giro_fuerte` se corta con el reloj y que repetirlo puede
+dar otro numero de iteraciones de Adam. Lo que sigue se redacto despues de ver el
+resultado y no cuenta como prediccion: mismos numeros en lo que no depende del reloj y
+tiempos dentro de un 10 %. (La primera redaccion de esta entrada, en el commit
+`36d5681`, la presentaba como prediccion previa; corregido aqui.)
+
+Lanzado a las 17:15 con `systemd-inhibit --what=sleep:idle nohup`, portatil enchufado al
+empezar y al acabar. `python run_all.py giro --sufijo=_rerun`, salida `exit=0`:
+
+    parte              original   repeticion
+    giro_grad             576 s      509 s
+    giro_medidas           52 s       48 s
+    giro_debil            968 s      973 s
+    giro_barrido          975 s      970 s
+    giro_grad_fuerte      346 s      348 s
+    giro_fuerte          4518 s     4521 s
+    giro_simplex           36 s       34 s
+    giro_rampa           1741 s     1742 s
+    giro_refino             8 s        8 s
+    total                9220 s     9152 s   (el original es la suma de ejecuciones sueltas)
+
+Comparacion hoja a hoja de los JSON (original frente a `_rerun`):
+
+- `giro_medidas`, `giro_debil`, `giro_barrido`, `giro_refino`: identicos bit a bit
+  (salvo los campos de tiempo).
+- `giro_grad`: identicos salvo los tiempos. Gradiente / simulacion: 8.36 -> 8.53 (debil),
+  9.45 -> 9.18 (fuerte). La comparacion de tiempos del caso debil con y sin
+  checkpointing cambia de signo: original 1.89 s (con) frente a 2.29 s (sin);
+  repeticion 2.29 s (con) frente a 2.09 s (sin). "Con checkpointing es mas rapido en el
+  caso debil" NO es reproducible con una sola medida de cada; queda como no establecido.
+- `giro_fuerte`: L-BFGS identico (70 iteraciones, 132 evaluaciones, todo el historial bit
+  a bit). Adam desde uniforme identico (207 iteraciones). Adam desde el mejor cuadrado:
+  210 iteraciones en vez de 211; las 210 comunes, identicas bit a bit. Punto final:
+  rho_c 2.591808 frente a 2.591941 (-5.1e-5 relativo), s_c 1.00956 frente a 1.00933,
+  CFL 0.29482 frente a 0.29485, fracciones distintas hasta en 1.9e-3; ganancia sobre el
+  mejor cuadrado +5.002 % frente a +5.008 %; criterio de exito, igual (se cumple).
+  Mach del frente 1.117 frente a 1.113.
+- `giro_simplex`: puntos de L-BFGS y de Adam-uniforme identicos. Punto de Adam-cuadrado
+  (una iteracion antes): la dispersion de las derivadas entre intervalos activos es
+  12.7 % en vez de 7.2 %; ningun apagado por encima de los activos en los dos.
+- `giro_fuerte_rampa`: identico (211 iteraciones); solo cambian las dos hojas que comparan
+  con el punto de Adam-cuadrado.
+
+Lo escrito antes (otro numero de iteraciones de Adam) se cumplio en una de las tres
+ejecuciones de Adam con reloj. `giro_grad` tardo un 12 % menos. Dato nuevo: la dispersion del punto de Adam-cuadrado
+pasa de 7 % a 13 % con una sola iteracion de diferencia, es decir, ese numero oscila de
+una iteracion a otra y no mide lo cerca que esta del optimo.
+
+### Cierre de la sesion autonoma (2026-12-05)
+
+pytest repetido sobre el codigo final (commit `36d5681`, despues de anadir `giro_refino`):
+
+    131 passed in 659.56s (0:10:59)
+
+Resumen de la sesion: `report/resumen_giro.md`.
+
+## Giro: decisiones tras el resumen (2026-12-06)
+
+Decisiones del encargo de hoy: (1) el caso fuerte se presenta como mejor pulso
+encontrado, cota inferior del optimo, sin mas iteraciones; (2) la parametrizacion softmax
+se queda, como limitacion documentada; (3) el caso debil se mantiene en la malla de 256;
+(4) al notebook ira solo `giro_fuerte.png`, la rampa como fila de la tabla; (5)
+`run_all.py` sin argumentos calcula la base y redibuja el giro; (6) los `*_rerun` se
+resumen en `report/reproducibilidad_giro.md` y se retiran; (7) Adam con numero de
+iteraciones fijo (211), sin repetir las ejecuciones hechas.
+
+### Decision 3: los 24 G_k con nx = 512. Prediccion ANTES de medir
+
+Medida: toda la energia (E_tot = 1.2e-3) en un intervalo cada vez, nx = 512, 1280 pasos
+(mismo CFL que 256 con 640), T = 0.5; G_k = rho_c(T) - 1.
+- Prediccion del encargo: argmax en el intervalo 10, porque con b -> 0 la parte de
+  amplitud (a E_tot ~ 8e-4) deja el pico en ~0.1135, dentro del intervalo 10 (que empieza
+  en 0.1125).
+- Anadido de Claude: el segundo sigue siendo el 9 y el cociente G_10 / G_9 baja respecto a
+  la malla de 256 (1.035): entre 1.005 y 1.03, porque el pico queda mas cerca de la
+  frontera entre los dos intervalos (con b = 1.7e-4, pico ~0.1137).
+
+### Decision 2 (opcional): L-BFGS reiniciado. Prediccion ANTES de medir
+
+Medida: L-BFGS (misma configuracion que G2.3) desde el punto final de L-BFGS mezclado con
+un 1 % de energia uniforme: s = 0.99 s_LBFGS + 0.01 / 36. Limite 20 min: presupuesto de
+900 s de optimizacion, 110 iteraciones como maximo, mismos criterios de parada.
+- Prediccion del encargo: vuelve a subir por encima de 2.5356.
+- Anadido de Claude: la mezcla por si sola (iteracion 0) deja rho_c a menos de 0.01 de
+  2.5356 (por encima o por debajo); en 900 s acaba entre 2.55 y 2.60, sin llegar a un
+  optimo del simplex, y puede volver a pararse en otro punto con intervalos apagados.
+
+Medido, decision 3 (`python run_all.py giro_debil_512`, 8 s, `results/giro_debil_512.json`):
+
+       nx256: 640 pasos; argmax de G_k en el intervalo 10, segundo el 9; G_10 / G_9 = 1.0352; maximo de la parabola por los tres G_k de alrededor en t = 0.1145
+       nx512: 1280 pasos; argmax de G_k en el intervalo 10, segundo el 9; G_10 / G_9 = 1.0331; maximo de la parabola por los tres G_k de alrededor en t = 0.1142
+       intervalos 8 a 12, nx = 256: ['4.2408e-03', '5.4892e-03', '5.6824e-03', '4.6867e-03', '2.9622e-03']
+       intervalos 8 a 12, nx = 512: ['4.2809e-03', '5.5970e-03', '5.7821e-03', '4.6443e-03', '2.8603e-03']
+       diferencia maxima entre mallas, relativa al mayor G_k: 1.90e-02; CFL maximo en 512: 0.2922
+
+- Prediccion del encargo (argmax en el 10): cumplida. El intervalo optimo del caso debil
+  NO cambia al refinar: la eleccion del 10 frente al 9 en la malla de 256 no la decide el
+  error del esquema.
+- Anadido de Claude: el segundo es el 9 (acierto); el cociente G_10 / G_9 = 1.0331 queda
+  fuera del intervalo previsto (1.005 a 1.03), por poco: casi no baja (1.0352 -> 1.0331).
+- Lo que no encaja con el argumento de la prediccion: el pico interpolado apenas se mueve
+  (0.1145 -> 0.1142, 3e-4), cuando el desplazamiento del maximo de rho_c medido en
+  `giro_refino` baja 7.6e-4 de 256 a 512. No se ha medido por que; la parabola por tres
+  medias de intervalo de 0.0125 es una interpolacion gruesa y no vale como medida del
+  instante optimo. Queda sin causa: la ventaja del intervalo 10 sobre el 9 (3.3 %) no esta
+  explicada por la estimacion a mano mas la amplitud finita.
+- Los G_k cambian hasta un 1.9 % (del mayor) entre las dos mallas.
+
+Correccion de una afirmacion de Claude (2026-12-05, `limitaciones_giro.md`, punto 5): decia
+que "en la malla de 256 el intervalo optimo del caso debil (el 10 frente al 9) lo decide
+un error numerico de 1,2 pasos". Era una inferencia sin medida y la medida de hoy la
+desmiente: con nx = 512 el maximo sigue en el 10 con casi el mismo cociente. Retirada.
+
+Medido, decision 2 (`python run_all.py giro_reinicio`, 944 s en total, lanzado con
+systemd-inhibit y nohup, portatil enchufado; `results/giro_reinicio.json`):
+
+       L-BFGS reiniciado: 41 iteraciones, 116 evaluaciones, 882 s, parada: plan B: la perdida no baja en 10 iteraciones; rho_c antes de mezclar 2.5356, con la mezcla 2.5288, final 1.9541; s_c 1.0190; CFL maximo final 0.272, en el camino 0.272; rho minima en el camino 0.1265
+       simplex: activos [9, 10, 20, 23, 24]; apagados por encima de lambda: [13, 14, 15, 16, 17, 18, 19, 21, 22] (mayor exceso +74.9% en el 16); dispersion entre activos 1.2e+00 de lambda; optimo del simplex: False
+
+    rho_c por iteracion: 2.5288 (mezcla), 2.5346 (it. 9), 2.5356 (it. 15) ... 2.5356 (it. 39),
+    2.5432 (it. 40), 1.9541 (it. 41)
+    evaluaciones de la busqueda lineal: 1-3 hasta la it. 22; 14 (it. 23), 8 (it. 27),
+    13 (it. 34), 19 (it. 40), 20 (it. 41, el maximo)
+
+- Prediccion del encargo (vuelve a subir por encima de 2.5356): cumplida solo en una
+  iteracion. Durante 39 iteraciones L-BFGS vuelve al mismo valor (2.53558918 frente a
+  2.53558916) y se queda; en la iteracion 40 sube a 2.5432; en la 41 la busqueda lineal
+  agota sus 20 evaluaciones y deja 1.9541, y el criterio de parada corta. El punto final
+  guardado NO esta por encima de 2.5356.
+- Anadido de Claude: la mezcla deja rho_c a menos de 0.01 (acierto: -0.0068); "acaba entre
+  2.55 y 2.60" (fallo: maximo 2.5432, final 1.9541); "sin llegar a un optimo del simplex"
+  (acierto, pero por un fallo de la busqueda lineal, no previsto).
+- Defecto de la medida: `_giro_optimize` guarda el ultimo punto, no el mejor, y no guarda
+  el reparto de cada iteracion; las condiciones del simplex del JSON son las del punto de
+  1.9541 y no dicen nada del de 2.5432. No se repite: el limite eran 20 minutos.
+- Causa del fallo de la busqueda lineal: no medida.
 ## Pendientes de la base (2026-12-06, etiqueta `base-v1.2`)
 
 Los cinco pendientes anotados al cerrar `base-v1.1`:
@@ -599,3 +1279,12 @@ Comprobaciones (portatil enchufado, lanzadas con systemd-inhibit y nohup):
   186 s, 0 errores; copiado a `entrega/` junto con su HTML.
 - pytest de la base: `111 passed in 582.66s (0:09:42)`. Despues del segundo retoque del
   notebook (solo texto) se repitio `tests/test_build_notebook.py`, no la bateria entera.
+
+## Union de la base y el giro (2026-12-06, etiqueta `giro-v1`)
+
+- `master` (`base-v1.2`) unido en `giro-pulso`: conflictos en `CLAUDE.md` (hoja de ruta),
+  `README.md` (lineas de pytest y de `run_all.py`) y este log (dos anadidos al final);
+  resueltos conservando los dos lados. `run_all.py` se unio sin conflicto.
+- pytest completo despues de la union: `131 passed in 656.15s (0:10:56)`.
+- No se ha repetido ningun calculo del giro despues de la union. Lo unico de la base que
+  toca al giro es `run_all.py` (parte `sod`), que no interviene en sus resultados.

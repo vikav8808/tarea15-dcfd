@@ -6,8 +6,8 @@
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
-    pytest -q            # 111 tests, unos 10 minutos (613 s)
-    python run_all.py    # regenera resultados y figuras en results/ (unos 57 minutos)
+    pytest -q            # 131 tests (111 de la base, 16 de drive y 4 de shock), unos 11 minutos (656 s)
+    python run_all.py    # calcula la base (unos 57 minutos) y redibuja las figuras del giro
 
 Con ROS 2 cargado en la terminal, `pytest` necesita:
 
@@ -48,6 +48,52 @@ portatil enchufado y en CPU: 3424 s (57 min 4 s) en total. `sod` se midio aparte
 | | `opt_hessian` | `opt_hessian.json`: espectro del hessiano de B (necesita `opt_field.json`) | 1 min 28 s |
 | | `opt_lbfgs` | `opt_lbfgs.json`: problema B con L-BFGS y coste frente a Adam | 10 min 46 s |
 | | `cfl_history` | `cfl_history.json`: CFL a lo largo de la optimizacion | 3 min 14 s |
+
+### Grupo `giro`: pulso de calentamiento (rama `giro-pulso`)
+
+Problema cuasi-1D sobre el mismo solver (256 x 4, gamma = 5/3, periodico, van Albada,
+split): una fuente de calentamiento `P(t) g(x)` centrada en x = 0, con `P(t)` constante
+a trozos (softmax de `theta`), y se maximiza la densidad media en |x - 0,5| < 0,02 en
+T = 0,5. Codigo en `src/dcfd/drive.py` (fuente, perdida, diagnosticos) y
+`src/dcfd/shock.py` (Rankine-Hugoniot y seguimiento del frente, solo NumPy).
+
+Tres formas de lanzar `run_all.py`:
+
+| Orden | Que hace | Tiempo |
+|---|---|---|
+| `python run_all.py` | Calcula la base (grupos `validacion`, `gradiente`, `coste`, `optimizacion`) y redibuja las figuras del giro desde `results/`, sin recalcular. Si falta algun resultado del giro, avisa y sigue | 57 min la base (3424 s) + 3 s de redibujar el giro |
+| `python run_all.py giro` | Calcula y dibuja el grupo `giro` entero | 2 h 50 min (suma de la tabla de abajo: 10172 s) |
+| `python run_all.py --solo-figuras` | Redibuja todo desde `results/`, sin recalcular | no medido (el giro, 3 s) |
+
+Tiempos de cada parte medidos el 2026-12-05 y el 2026-12-06 al calcularla por separado
+(portatil enchufado, CPU, 8 hilos). La columna «Repeticion» es la ejecucion de una vez
+de las nueve primeras partes el 2026-12-05 (9152 s en total); sus numeros coinciden bit a
+bit con los originales salvo los tiempos y una iteracion de Adam
+(`report/reproducibilidad_giro.md`).
+
+| Parte | Que genera en `results/` | Tiempo | Repeticion |
+|---|---|---|---|
+| `giro_grad` | `giro_grad.json` (bloque `debil`): gradiente frente a diferencias finitas por `h`, modo directo frente a inverso, ruido de redondeo | 9 min 36 s | 8 min 29 s |
+| `giro_medidas` | `giro_medidas.json`: desplazamiento del maximo con E_tot, E_tot/10 y E_tot/100 | 52 s | 48 s |
+| `giro_debil` | `giro_debil.json`, `giro_debil.png`: caso debil (E_tot = 1,2e-3, 24 intervalos), 300 pulsos cuadrados y Adam (500 iteraciones) | 16 min 8 s | 16 min 13 s |
+| `giro_barrido` | `giro_barrido.json`: barrido de E_tot y de la ventana del pulso, CFL de los pulsos cuadrados, choque y Rankine-Hugoniot | 16 min 15 s | 16 min 10 s |
+| `giro_grad_fuerte` | `giro_grad.json` (bloque `fuerte`): gradiente del caso fuerte (necesita `giro_barrido.json`) | 5 min 46 s | 5 min 48 s |
+| `giro_fuerte` | `giro_fuerte.json`, `giro_fuerte.png`: caso fuerte (E_tot = 0,8, 36 intervalos, 2480 pasos), L-BFGS y Adam | 1 h 15 min 18 s | 1 h 15 min 21 s |
+| `giro_simplex` | `giro_simplex.json`: condiciones de optimo en el simplex de los puntos finales (necesita `giro_fuerte.json`) | 36 s | 34 s |
+| `giro_rampa` | `giro_fuerte_rampa.json`, `giro_fuerte_rampa.png`: Adam desde la partida rampa | 29 min 1 s | 29 min 2 s |
+| `giro_refino` | `giro_refino.json`: desplazamiento del maximo del caso debil con nx = 128, 256 y 512 | 8 s | 8 s |
+| `giro_debil_512` | `giro_debil_512.json`: los 24 G_k del caso debil con nx = 512 (necesita `giro_debil.json`) | 8 s | – |
+| `giro_reinicio` | `giro_reinicio.json`: L-BFGS reiniciado desde su punto final con un 1 % de energia uniforme (necesita `giro_fuerte.json`) | 15 min 44 s | – |
+
+- `giro_fuerte` y `giro_rampa` lanzan Adam con un numero fijo de iteraciones (211). Los
+  resultados guardados de `giro_fuerte` son anteriores a ese cambio: sus dos ejecuciones
+  de Adam se cortaron por tiempo (211 y 207 iteraciones) y no se han repetido. El tiempo
+  de la tabla es el de entonces.
+- `--sufijo=_rerun` hace que los ficheros se lean y escriban con ese sufijo
+  (`giro_fuerte_rerun.json`, ...), sin tocar los que ya hay.
+- Limitaciones del giro, cada una con su medida: `report/limitaciones_giro.md`.
+
+### Uso
 
     python run_all.py --lista            # grupos, partes y ficheros
     python run_all.py cost convergence   # solo esas partes (recalcula y dibuja)
