@@ -31,7 +31,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - `tools/mutate_hllc.py`  pruebas de mutacion del flujo HLLC sobre una copia temporal
 - `tools/build_notebook.py`  genera y ejecuta (en una carpeta vacia fuera del repositorio)
   `notebooks/tarea15_entrega.ipynb`; ese fichero no se edita a mano
-- `tests/`  pytest (111 tests, ~11 min) · `run_all.py` regenera todas las figuras en
+- `tests/`  pytest (111 tests, ~10 min, 613 s) · `run_all.py` regenera todas las figuras en
   `results/` (~57 min; grupos `validacion`, `gradiente`, `coste`, `optimizacion`; `--lista`)
 - `report/`  informe LaTeX y `claude_log.md`
 - `notebooks/tarea15.ipynb`  notebook de trabajo: importa `src/dcfd` (no copia codigo);
@@ -118,7 +118,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 
 ## Limitaciones conocidas (cada una con su medida en `results/`)
 - HLLC con velocidades de Davis: derivable solo a trozos (`gradcheck.json`).
-- van Albada no es TVD: en Sod, error L1 un 16-23 % mayor que van Leer.
+- van Albada no es TVD: en Sod, error L1 un 16-23 % mayor que van Leer y rebase de la
+  densidad de 3e-5 a 6e-5 (`sod.json`).
 - eps de van Albada absoluto (`gradcheck_eps.json`).
 - Sin garantia de positividad; el problema 123 de Toro no la rompe (`toro123.json`).
 - dt fijo: CFL maximo durante la optimizacion 0.306 (`cfl_history.json`).
@@ -154,4 +155,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   de HLLC, tests de valor exacto y mutacion, tramo del checkpointing, L-BFGS, textos
 - [x] Ejecucion completa (2026-12-05): `pytest`, `run_all.py` entero, notebook con QUICK
   True y False, clon limpio, notebook de entrega autocontenido (`tools/build_notebook.py`)
+- [x] Pendientes de la base (2026-12-06, etiqueta `base-v1.2`): figuras del notebook (sin la
+  linea del requisito en las derivadas direccionales; etiquetas en las barras de color del
+  problema B), conclusion 1 (5,9e-8 a 4,4e-7), problema A con los errores medidos (8e-11
+  nominal, hasta 7,7e-9), `results/sod.json`, tiempos de los tests.
 - [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min

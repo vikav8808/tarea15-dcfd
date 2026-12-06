@@ -70,8 +70,32 @@ def _save(fig, name):
 
 
 # ------------------------------------------------------------------------ Sod
+SOD_NS = (100, 200, 400)
+SOD_LIMITERS = ("vanleer", "vanalbada", "minmod")
+
+
 def compute_sod():
-    pass  # rapido: se calcula al dibujar
+    """Errores L1 de Sod frente al Riemann exacto y rebase (cuanto se sale la
+    solucion numerica del intervalo de la exacta) con los tres limitadores. La
+    figura se calcula al dibujar."""
+    rows = []
+    for n in SOD_NS:
+        ref = None
+        for lim in SOD_LIMITERS:
+            _, Wn, We, cfl_end = cases.run_sod(n, limiter=lim)
+            e = np.mean(np.abs(Wn - We), axis=1)
+            ref = e if lim == "vanleer" else ref
+            over = np.maximum(Wn.max(axis=1) - We.max(axis=1), 0.0)     # por encima del maximo exacto
+            under = np.maximum(We.min(axis=1) - Wn.min(axis=1), 0.0)    # por debajo del minimo exacto
+            rows.append(dict(n=n, limiter=lim, cfl_final=cfl_end,
+                             l1=dict(zip(("rho", "u", "p"), e.tolist())),
+                             l1_over_vanleer=dict(zip(("rho", "u", "p"), (e / ref).tolist())),
+                             overshoot=dict(zip(("rho", "u", "p"), over.tolist())),
+                             undershoot=dict(zip(("rho", "u", "p"), under.tolist()))))
+            print(f"   N = {n:3d}, {lim:9s}: L1 rho {e[0]:.3e}, u {e[1]:.3e}, p {e[2]:.3e} "
+                  f"({e[0] / ref[0] - 1:+.1%}, {e[1] / ref[1] - 1:+.1%}, {e[2] / ref[2] - 1:+.1%} sobre van Leer); "
+                  f"rebase de rho {max(over[0], under[0]):.1e}, de u {max(over[1], under[1]):.1e}")
+    _dump("sod.json", dict(t_end=0.2, scheme="split", cfl=0.2, rows=rows))
 
 
 def plot_sod():
@@ -892,7 +916,7 @@ GROUPS = {
 }
 PARTS = {
     # --- validacion
-    "sod": ("validacion", compute_sod, plot_sod, "sod.png"),
+    "sod": ("validacion", compute_sod, plot_sod, "sod.json, sod.png"),
     "convergence": ("validacion", compute_convergence, plot_convergence,
                     "convergence_<limitador>.txt, convergence.png"),
     "pulse": ("validacion", compute_pulse, plot_pulse, "pulse.png"),
