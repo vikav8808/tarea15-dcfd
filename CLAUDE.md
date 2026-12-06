@@ -31,7 +31,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - `tools/mutate_hllc.py`  pruebas de mutacion del flujo HLLC sobre una copia temporal
 - `tools/build_notebook.py`  genera y ejecuta (en una carpeta vacia fuera del repositorio)
   `notebooks/tarea15_entrega.ipynb`; ese fichero no se edita a mano
-- `tests/`  pytest (111 tests, ~11 min) · `run_all.py` regenera todas las figuras en
+- `tests/`  pytest (131 tests, ~11 min; los 111 de la base, ~10 min, 613 s) · `run_all.py` regenera todas las figuras en
   `results/` (~57 min; grupos `validacion`, `gradiente`, `coste`, `optimizacion`; `--lista`)
 - `report/`  informe LaTeX y `claude_log.md`
 - `notebooks/tarea15.ipynb`  notebook de trabajo: importa `src/dcfd` (no copia codigo);
@@ -118,7 +118,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 
 ## Limitaciones conocidas (cada una con su medida en `results/`)
 - HLLC con velocidades de Davis: derivable solo a trozos (`gradcheck.json`).
-- van Albada no es TVD: en Sod, error L1 un 16-23 % mayor que van Leer.
+- van Albada no es TVD: en Sod, error L1 un 16-23 % mayor que van Leer y rebase de la
+  densidad de 3e-5 a 6e-5 (`sod.json`).
 - eps de van Albada absoluto (`gradcheck_eps.json`).
 - Sin garantia de positividad; el problema 123 de Toro no la rompe (`toro123.json`).
 - dt fijo: CFL maximo durante la optimizacion 0.306 (`cfl_history.json`).
@@ -178,12 +179,10 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - [x] Ejecucion completa (2026-12-05): `pytest`, `run_all.py` entero, notebook con QUICK
   True y False, clon limpio, notebook de entrega autocontenido (`tools/build_notebook.py`)
 - [x] Cierre de la base (2026-12-05): etiqueta `base-v1.1` (commit `009484a` de `master`), carpeta `entrega/`
-- [ ] Pendiente de la base (al tocar el notebook; despues regenerar el de entrega y `entrega/`):
-  1. Figuras del notebook: quitar la linea del requisito de las derivadas direccionales;
-     etiquetas en las barras de color del problema B.
-  2. Conclusion 1: el intervalo con split es 5,9e-8 a 4,4e-7; 5e-9 es unsplit.
-  3. Problema A: sustituir "precision de maquina" por los errores medidos (8e-11 nominal,
-     hasta 7,7e-9 en las 8 partidas).
-  4. `run_all.py sod`: guardar errores L1 y rebase en `results/sod.json`.
-  5. README y CLAUDE.md: tests ~10 min (613 s).
+- [x] Pendientes de la base (2026-12-06, etiqueta `base-v1.2`): figuras del notebook (sin la
+  linea del requisito en las derivadas direccionales; etiquetas en las barras de color del
+  problema B), conclusion 1 (5,9e-8 a 4,4e-7), problema A con los errores medidos (8e-11
+  nominal, hasta 7,7e-9), `results/sod.json`, tiempos de los tests.
+- [x] Giro (2026-12-05 y 06, etiqueta `giro-v1`): pulso de calentamiento, fases G1 y G2,
+  decisiones y limitaciones (seccion "Giro" de este fichero). Sin seccion en el notebook.
 - [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min

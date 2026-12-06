@@ -28,11 +28,12 @@ usadas (salida de `pip freeze` del entorno de trabajo).
 
 Cada parte calcula (guarda numeros en `results/`, JSON o txt) y despues dibuja
 (lee solo esos ficheros). Tiempos de la ejecucion completa del 2026-12-05, en un
-portatil enchufado y en CPU: 3424 s (57 min 4 s) en total.
+portatil enchufado y en CPU: 3424 s (57 min 4 s) en total. `sod` se midio aparte el
+2026-12-06, al anadirle `sod.json` (en aquella ejecucion tardo 2 s).
 
 | Grupo | Parte | Que genera en `results/` | Tiempo |
 |---|---|---|---|
-| `validacion` | `sod` | `sod.png`: tubo de Sod frente al Riemann exacto | 2 s |
+| `validacion` | `sod` | `sod.json`, `sod.png`: tubo de Sod frente al Riemann exacto; errores L1 y rebase con los tres limitadores (100, 200 y 400 celdas) | 15 s |
 | | `convergence` | `convergence_<limitador>.txt`, `convergence.png`: orden con la onda de densidad | 46 s |
 | | `pulse` | `pulse.png`: pulso de presion 2D | 3 s |
 | | `toro123` | `toro123.json`: positividad en el problema 123 de Toro | 13 s |

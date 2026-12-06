@@ -1252,3 +1252,30 @@ systemd-inhibit y nohup, portatil enchufado; `results/giro_reinicio.json`):
   el reparto de cada iteracion; las condiciones del simplex del JSON son las del punto de
   1.9541 y no dicen nada del de 2.5432. No se repite: el limite eran 20 minutos.
 - Causa del fallo de la busqueda lineal: no medida.
+## Pendientes de la base (2026-12-06, etiqueta `base-v1.2`)
+
+Los cinco pendientes anotados al cerrar `base-v1.1`:
+
+1. Figuras del notebook: quitada la linea "requisito 1e-6" de la figura de las derivadas
+   direccionales (el requisito es del gradiente completo); etiquetas en las barras de
+   color de la figura de campos del problema B.
+2. Conclusion 1: "(entre 5e-9 y 4,4e-7)" era el intervalo de unsplit; con split, los
+   errores en los tres h del requisito van de 5,9e-8 a 4,4e-7 (`results/gradcheck.json`).
+3. Problema A: "precision de maquina" sustituido por los errores medidos de los parametros
+   escalados: 8e-11 en la partida nominal (`opt_params.json`) y de 3e-10 a 7,7e-9 en las 8
+   partidas (`opt_multistart.json`). Estaba en dos sitios (resumen y conclusion 4); el
+   segundo se encontro al comprobar el notebook ya ejecutado y obligo a repetir la
+   ejecucion.
+4. `python run_all.py sod` guarda `results/sod.json`: errores L1 y rebase con los tres
+   limitadores y 100, 200 y 400 celdas (15 s). Van Albada sobre van Leer: +15,9 % (rho),
+   +18,7 a +19,4 % (u), +23,1 a +23,2 % (p); rebase de la densidad 2,7e-5, 4,1e-5 y
+   6,1e-5; cero con van Leer y minmod. Coincide con lo que ya decia el notebook.
+5. README y CLAUDE.md: tests ~10 min (613 s).
+
+Comprobaciones (portatil enchufado, lanzadas con systemd-inhibit y nohup):
+- `notebooks/tarea15.ipynb` con `QUICK = True`: ejecutado sin errores en 3 min 7 s (y otra
+  vez, tras el segundo retoque del punto 3).
+- `python tools/build_notebook.py`: notebook de entrega ejecutado fuera del repositorio,
+  186 s, 0 errores; copiado a `entrega/` junto con su HTML.
+- pytest de la base: `111 passed in 582.66s (0:09:42)`. Despues del segundo retoque del
+  notebook (solo texto) se repitio `tests/test_build_notebook.py`, no la bateria entera.
