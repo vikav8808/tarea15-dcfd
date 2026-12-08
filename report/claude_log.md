@@ -1496,3 +1496,35 @@ instante cambia menos de 1e-4.
 - Prediccion 4: acierto a medias: en 1024 la ventaja de SLSQP sobre Adam es menor que en
   256 (+0.0017 frente a +0.0032) y no cambia de signo, pero en 512 es mayor (+0.0040).
 - Prediccion 5: acierto (9.2e-5 y 2.7e-4 en 256; ningun maximo al final de la simulacion).
+
+### Punto 3. Medido despues (`python run_all.py giro_rampa_lisa`, 266 s, `results/giro_rampa_lisa.json`)
+
+       a) t0 = 0.0, t1 = 0.3006, p = 4.427: rho_c = 2.504452 (NumPy: 2.5045); s_c 1.0497; CFL maximo 0.280
+       b) partida referencia (0.0, 0.3006, 4.427): 100 evaluaciones; rho_c 2.5045 -> 2.505365 en t0 = 0.0000, t1 = 0.3007, p = 3.831 (evaluacion 95); s_c 1.0287; CFL 0.285
+       b) partida lineal (0.0, 0.45, 1.0): 100 evaluaciones; rho_c 1.3796 -> 2.505365 en t0 = 0.0000, t1 = 0.3007, p = 3.829 (evaluacion 98); s_c 1.0287; CFL 0.285
+       b) partida cuadrado (0.2375, 0.3, 0.5): 100 evaluaciones; rho_c 2.3226 -> 2.504398 en t0 = 0.0000, t1 = 0.3009, p = 4.381 (evaluacion 99); s_c 1.0482; CFL 0.280
+       mejor rampa (partida referencia): t0 = 0.00000, t1 = 0.30066, p = 3.8307; rho_c = 2.505365, s_c 1.0287, CFL 0.285; frente al mejor cuadrado +1.71%, frente al punto de Adam -3.34%
+
+    mejor valor hasta la evaluacion 1, 10, 25, 50, 75, 100:
+    referencia  2.50445  2.50445  2.50479  2.50535  2.50537  2.50537
+    lineal      1.37959  1.54235  1.81907  2.49738  2.50530  2.50537
+    cuadrado    2.32262  2.41255  2.48280  2.48634  2.48769  2.50440
+
+- Las tres partidas hicieron exactamente 100 evaluaciones; ninguna descartada por CFL
+  (maximo visto 0.368) ni no valida.
+- Mejor rampa: 2.50537, +1.71 % sobre el mejor cuadrado con un 1 % repartido (2.46332) y
+  -3.34 % respecto al punto de Adam (-3.46 % respecto al de SLSQP). 19 intervalos activos;
+  t1 = 0.30066 deja un 1.1 % de la energia en el intervalo 25.
+- La partida cuadrado NO habia terminado: su mejor valor es de la evaluacion 99 y aun
+  subia. Referencia y lineal coinciden en (t1, p) a (4e-6, 1.5e-3) y en rho_c a 7e-8.
+- La familia es plana en p: de 4.427 a 3.831 rho_c solo cambia 9e-4, pero s_c pasa de
+  1.0497 a 1.0287.
+- Prediccion 1: acierto por poco (diferencia con 2.5045: -4.8e-5, cota 5e-5; el dato del
+  encargo tiene cuatro decimales).
+- Prediccion 2: acierto por poco (2.50537, previsto 2.505-2.53).
+- Prediccion 3: fallo en lo principal: dos de las tres partidas SI acaban en los mismos
+  parametros. La lineal parte de 1.38 (acierto: < 2.3) pero acaba en 2.50537 (fallo:
+  previsto < 2.50). La del cuadrado parte de 2.3226 (fallo: previsto 2.40-2.47) y acaba
+  en 2.5044 (acierto).
+- Prediccion 4: acierto (t1 = 0.3007, p = 3.83, t0 = 0, s_c = 1.029).
+- Prediccion 5: acierto (0 descartados).
