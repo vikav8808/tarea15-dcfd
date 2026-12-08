@@ -1621,3 +1621,15 @@ Errores y desajustes de esta sesion:
    el 5 y el 95 % del salto de presion, 100 celdas) y el minimo del limitador de van Albada
    (-0,21 en a = -0,41, que tambien comprueba un test). No son simulaciones nuevas del giro
    ni tocan `results/`.
+
+### Cierre de la sesion (2026-12-08, 21:25)
+
+- `tools/build_notebook.py` con el arbol limpio (commit `7016d7e`): 210 s, 0 errores, 3,46 MB.
+  La primera celda cita el commit sin la nota de cambios sin guardar.
+- Copia de `entrega/tarea15_entrega.ipynb` ejecutada con nbconvert en una carpeta vacia fuera
+  del repositorio: 3 min 32 s, 0 errores, ninguna salida por stderr en las celdas. Crea
+  `_dcfd_src/` y `_dcfd_results/` a su lado.
+- HTML regenerado desde `entrega/tarea15_entrega.ipynb`. Unico aviso de nbconvert: 10 figuras
+  sin texto alternativo (las de matplotlib).
+- pytest completo: `153 passed in 746.95s (0:12:26)`. Ninguna cota cambiada. No se ha
+  tocado `results/` ni `src/dcfd`.
