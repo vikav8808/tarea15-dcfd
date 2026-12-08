@@ -1331,3 +1331,75 @@ Predicciones de Claude (ninguna medida del caso fuerte hecha todavia en esta ses
    falso); ningun apagado por encima de lambda en mas de 1e-3 de lambda.
 7. 1d (si se lanza): desde uniforme acaba en otro pulso (distancia maxima de fracciones
    > 0.05 al de 1b) y con menos densidad (entre 2.50 y 2.59). Apuesta debil.
+
+### Punto 2. Malla del caso fuerte (prediccion, antes de medir; escrita a las 19:35)
+
+Medida: mejor cuadrado, punto de Adam y punto de SLSQP (si existe), sin optimizar, con
+nx = 256, 512 y 1024 (2480, 4960 y 9920 pasos), y la misma simulacion seguida sin fuente
+hasta t = 0.6. Lo que el encargo ya da (script de NumPy) NO es prediccion mia: rho_c(T)
+del cuadrado 2.46332, 2.47649, 2.48816 y del punto de Adam 2.59194, 2.61291, 2.61885
+(ventaja de Adam sobre el cuadrado: +5.22 %, +5.51 %, +5.25 %; el cuadrado sube 0.0132 y
+0.0117 al refinar, no converge; Adam 0.0210 y 0.0059), y el maximo en el tiempo entre
+t = 0.4995 y 0.5006.
+
+Predicciones de Claude:
+1. JAX coincide con el script de NumPy por debajo de 1e-8 en los seis valores. Espero
+   <= 1e-10 en 256 y algo peor en 1024 (9920 pasos con choques amplifican el redondeo).
+2. CFL maximo casi igual en las tres mallas (mismo dt / dx): cambia menos de 0.02; sube
+   un poco al refinar. Cuadrado ~0.23, Adam ~0.295.
+3. s_c del punto de Adam baja al refinar (menos disipacion numerica en la compresion
+   suave): de 1.0093 a entre 1.004 y 1.009 en 1024. El del cuadrado cambia menos de 0.01.
+4. Punto de SLSQP (optimizado en 256): su ventaja sobre el punto de Adam se reduce al
+   refinar (en 1024, menos que en 256; puede cambiar de signo). Depende de 1b.
+5. Maximo de rho_c en el tiempo: en los pulsos optimizados supera a rho_c(T) en menos de
+   1e-3 relativo en 256 (estan ajustados a T en esa malla); en ninguno cae al final de la
+   simulacion alargada.
+
+### Punto 3. Rampa lisa (prediccion, antes de medir; escrita a las 19:35)
+
+Familia f_k ~ integral de (t - t0)^p en [t0, t1] (`drive.ramp_fractions`). Nelder-Mead de
+scipy con cotas (t0 y t1 en [0, T_p], p en [0, 20]; la cota de p es mia), simplex inicial
+con pasos (0.02, 0.02, 0.5), exactamente 100 evaluaciones por partida (se corta en la
+101). Partidas, fijadas antes: (0, 0.3006, 4.427) (la del encargo), (0, 0.45, 1) (rampa
+lineal en toda la ventana) y (0.2375, 0.30, 0.5) (sobre el mejor cuadrado, intervalos 20
+a 24). Pulsos con CFL > 0.4: descartados (valor 0, el peor posible).
+
+Predicciones de Claude:
+1. a) rho_c = 2.5045 a cuatro decimales (|diferencia| < 5e-5).
+2. b) La mejor rampa queda entre 2.505 y 2.53: por encima del mejor cuadrado (2.4633) y
+   por debajo del punto de Adam (2.5919). Tres parametros no reproducen el pulso
+   escalonado de Adam.
+3. Las tres partidas NO acaban en los mismos parametros en 100 evaluaciones (diferencia
+   > 0.01 en t1 o > 0.5 en p). La lineal parte por debajo de 2.3 y acaba por debajo de
+   2.50; la del cuadrado parte entre 2.40 y 2.47 y acaba entre 2.47 y 2.52.
+4. Mejor rampa: t1 entre 0.295 y 0.31, p entre 3 y 8, t0 < 0.1; s_c entre 1.02 y 1.06.
+5. Ningun pulso descartado por CFL (toda la energia en un intervalo da 0.227).
+
+### Punto 4. Cociente gradiente / simulacion por malla (prediccion, antes de medir; 19:35)
+
+Medida (base: estado suave, gamma = 1.4, split, van Albada): `dcfd.cost.run_matrix`,
+128 pasos, mallas 16, 32 y 64; forward, grad y grad_ckpt (tramo por defecto: 1 paso).
+Referencia (`cost.json`, 64 x 64, 128 pasos): grad / forward 11.2, ckpt / forward 6.5.
+
+Hipotesis del encargo: el cociente baja en mallas pequenas porque el coste lo domina el
+trafico de memoria.
+
+Cuentas previas: la cinta de un paso ocupa 157 estados = 1.2 MB (16), 4.9 MB (32) y
+19.6 MB (64); la de los 128 pasos, 157 MB, 628 MB y 2.5 GB. Con checkpointing de tramo 1
+solo vive la de un paso. Es decir: sin checkpointing la cinta NO cabe en cache en ninguna
+de las tres mallas; con checkpointing cabe en 16 y probablemente en 32.
+
+Predicciones de Claude:
+1. 64 x 64 repite `cost.json`: grad / forward entre 10.5 y 12, ckpt / forward entre 6 y 7.
+2. ckpt / forward baja al reducir la malla: entre 5 y 6.5 en 32 y entre 3.5 y 5.5 en 16.
+3. grad / forward baja MENOS que ckpt / forward (su cinta sigue sin caber en cache):
+   entre 6 y 10 en 16; grad / ckpt >= 1.4 en las tres mallas.
+4. Memoria anadida del gradiente proporcional a n^2: ~2750 MB (64), entre 600 y 800 (32)
+   y entre 150 y 250 (16). Con checkpointing: ~240 (64), 60-150 en las otras dos.
+Criterio, fijado antes, para dar por apoyada la hipotesis: (i) los cocientes bajan de
+forma monotona al reducir n, mas que la dispersion entre repeticiones, Y (ii) el tiempo
+de forward por celda y paso no sube mas de 1.5 veces en las mallas pequenas. Si (ii)
+falla, la bajada del cociente puede venir del coste fijo por operacion de XLA en la
+simulacion directa (que encarece el denominador) y no del trafico de memoria: en ese caso
+la hipotesis queda SIN establecer, aunque el cociente baje. Si se cumple mi prediccion 3
+(baja ckpt / forward pero no grad / forward), eso si apunta a la memoria.
