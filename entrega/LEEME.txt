@@ -1,6 +1,0 @@
-tarea15_entrega.ipynb: notebook de la Tarea 15 (CFD diferenciable con JAX), autocontenido y ya ejecutado; lleva incrustados el codigo del paquete dcfd y los resultados de la configuracion completa.
-tarea15_entrega.html: el mismo notebook exportado con nbconvert, como copia de lectura (no hace falta instalar nada para abrirlo).
-Contenido: solver de Euler 2D, verificacion del gradiente, coste, dos problemas inversos y, en la seccion 7, el giro: un pulso de calentamiento de energia fija cuya forma temporal se optimiza para comprimir el centro del dominio. La seccion 7 no se recalcula al ejecutar: muestra resultados y figuras ya calculados, incrustados en el notebook.
-Para ejecutarlo: copiar el .ipynb a una carpeta vacia y lanzar "jupyter nbconvert --to notebook --execute --inplace tarea15_entrega.ipynb" (o Restart & Run All); unos 4 minutos con QUICK = True, en CPU.
-Probado con Python 3.14.4 en Linux, con jax 0.12.1, jaxlib 0.12.1, optax 0.2.9, numpy 2.5.5, scipy 1.18.1, matplotlib 3.11.2, jupyter 1.1.1 y nbconvert 7.17.2 (lista completa en requirements.txt del repositorio).
-Repositorio (codigo, tests, resultados y registro de trabajo): https://github.com/vikav8808/tarea15-dcfd , etiqueta giro-v3. El informe es report/informe_tarea15.tex en ese repositorio.

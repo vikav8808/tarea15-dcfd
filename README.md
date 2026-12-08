@@ -3,7 +3,7 @@
 **Autora:** Viktoria Kvartyuk  
 **Asignatura:** Métodos Numéricos Avanzados, Máster en Ciencia y Tecnología Nuclear (UPM); trabajo «CFD con LLMs» (prof. Pedro Velarde)  
 **Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa). Como ampliación, optimiza la forma temporal de un pulso de calentamiento de energía fija para comprimir el centro del dominio.
-**Entrega:** `entrega/tarea15_entrega.ipynb` (autocontenido y ejecutado), su copia `entrega/tarea15_entrega.html` y el informe `report/informe_tarea15.tex` (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `results/`); etiqueta `entrega-v1`.
+**Entrega:** `notebooks/tarea15_entrega.ipynb` (autocontenido y ejecutado), su copia de lectura `notebooks/tarea15_entrega.html` y el informe `report/informe_tarea15.tex` (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `results/`); etiqueta `entrega-v1`.
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
@@ -18,16 +18,35 @@ Notebooks (Restart & Run All; unos 4 minutos con `QUICK = True`, unos 20 con `Fa
 
 - `notebooks/tarea15.ipynb`: importa `src/dcfd` y lee de `results/` los numeros de la
   configuracion completa.
-- `notebooks/tarea15_entrega.ipynb`: el mismo notebook, autocontenido (codigo de `dcfd`
-  y resultados incrustados; no necesita el repositorio). No se edita a mano: lo genera
-  y lo ejecuta, en una carpeta vacia fuera del repositorio, `python tools/build_notebook.py`.
-  `entrega/` lleva una copia de ese fichero, su HTML y `LEEME.txt`.
+- `notebooks/tarea15_entrega.ipynb`: el mismo notebook, autocontenido y ya ejecutado (lleva
+  incrustados el codigo de `dcfd` y los resultados de la configuracion completa; no necesita
+  el repositorio). No se edita a mano: lo genera y lo ejecuta, en una carpeta vacia fuera
+  del repositorio, `python tools/build_notebook.py`, que deja a su lado
+  `notebooks/tarea15_entrega.html`, el mismo notebook exportado con nbconvert como copia de
+  lectura (no hace falta instalar nada para abrirlo).
+- Para ejecutar el de entrega: copiar el `.ipynb` a una carpeta vacia y lanzar
+  `jupyter nbconvert --to notebook --execute --inplace tarea15_entrega.ipynb` (o Restart &
+  Run All); unos 4 minutos con `QUICK = True`, en CPU.
 - La seccion 7 de los dos (la ampliacion) no se recalcula: muestra los `results/pulso_*.json` y
   dos figuras de `results/`, incrustadas como adjuntos. `tests/test_build_notebook.py`
   comprueba contra `results/` los numeros de esa seccion y los de la revision del 2026-12-08.
 
-Probado con Python 3.14.4 en Linux; `requirements.txt` fija las versiones exactas
-usadas (salida de `pip freeze` del entorno de trabajo).
+Probado con Python 3.14.4 en Linux, con jax 0.12.1, jaxlib 0.12.1, optax 0.2.9, numpy 2.5.5,
+scipy 1.18.1, matplotlib 3.11.2, jupyter 1.1.1 y nbconvert 7.17.2; `requirements.txt` fija
+las versiones exactas usadas (salida de `pip freeze` del entorno de trabajo).
+
+## Reproducibilidad
+
+- `python run_all.py` regenera los numeros y figuras de la base en `results/` (57 min);
+  `python run_all.py pulso` (2 h 50 min) y `python run_all.py cierre` (unos 28 min), los de la
+  ampliacion (`results/pulso_*`, `cost_malla.json`); `python tools/build_notebook.py`, el
+  notebook de entrega y su HTML.
+- No son reproducibles bit a bit: los tiempos y las memorias medidos (`cost*.json` y los
+  campos de tiempo de los demas) y las dos ejecuciones de Adam de `pulso_fuerte.json`, que
+  se cortaron con el reloj (211 y 207 iteraciones; hoy `run_all.py` daria 211 en las dos) y
+  de las que dependen `pulso_simplex.json` y las comparaciones de `pulso_fuerte_rampa.json`.
+- En la repeticion completa del grupo `pulso` del 2026-12-05 todo lo demas coincidio bit a
+  bit; Adam desde el mejor cuadrado se corto en 210 iteraciones (rho_c 2,591808 frente a 2,591941).
 
 ## `run_all.py`: que genera cada parte y cuanto tarda
 
@@ -74,7 +93,7 @@ Tiempos de cada parte medidos el 2026-12-05 y el 2026-12-06 al calcularla por se
 (portatil enchufado, CPU, 8 hilos). La columna «Repeticion» es la ejecucion de una vez
 de las nueve primeras partes el 2026-12-05 (9152 s en total); sus numeros coinciden bit a
 bit con los originales salvo los tiempos y una iteracion de Adam
-(`report/reproducibilidad_giro.md`).
+(seccion «Reproducibilidad»).
 
 | Parte | Que genera en `results/` | Tiempo | Repeticion |
 |---|---|---|---|
@@ -96,13 +115,13 @@ bit con los originales salvo los tiempos y una iteracion de Adam
   de la tabla es el de entonces.
 - `--sufijo=_rerun` hace que los ficheros se lean y escriban con ese sufijo
   (`pulso_fuerte_rerun.json`, ...), sin tocar los que ya hay.
-- Limitaciones de la ampliacion, cada una con su medida: `report/limitaciones_giro.md`.
+- Limitaciones de la ampliacion: seccion 7.8 del notebook; el detalle de cada medida, en `report/claude_log.md`.
 
 ### Grupo `cierre`: cierre de la ampliacion (2026-12-08)
 
 No se calcula por defecto ni con el grupo `pulso`: `python run_all.py cierre` o cada parte
 por su nombre. Sin argumentos, `run_all.py` solo redibuja `pulso_slsqp.png`. Tiempos del
-2026-12-08 (portatil enchufado); resumen en `report/cierre_giro.md`. Tests de lo que
+2026-12-08 (portatil enchufado). Tests de lo que
 anade a `drive.py`: `tests/test_cierre.py` (16).
 
 | Parte | Que genera en `results/` | Tiempo |

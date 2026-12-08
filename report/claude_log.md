@@ -1068,7 +1068,8 @@ no entra en `python run_all.py` sin argumentos. Es falso: sin argumentos se ejec
 todas las partes de `PARTS`, incluidas las de la ampliacion. Detectado al leer el `main` de
 `run_all.py` antes del commit; corregido en el README (no se ha cambiado el codigo).
 
-Limitaciones de la ampliacion, cada una con su medida: `report/limitaciones_giro.md`.
+Limitaciones de la ampliacion, cada una con su medida: fichero de limitaciones de `report/`
+(retirado en el cierre de la entrega; quedan en la seccion 7.8 del notebook).
 
 ### Punto 4 (2026-12-05): refinamiento del desplazamiento de G1. Prediccion ANTES de medir
 
@@ -1119,7 +1120,7 @@ Medido despues (`python run_all.py pulso_refino`, 8 s, `results/pulso_refino.jso
 
 Error de proceso de Claude: la prediccion NO se escribio en este log antes de lanzar la
 repeticion. Lo unico escrito antes (commits `8e19563` y `07e3890`, README y
-`limitaciones_giro.md`) era que `pulso_fuerte` se corta con el reloj y que repetirlo puede
+fichero de limitaciones) era que `pulso_fuerte` se corta con el reloj y que repetirlo puede
 dar otro numero de iteraciones de Adam. Lo que sigue se redacto despues de ver el
 resultado y no cuenta como prediccion: mismos numeros en lo que no depende del reloj y
 tiempos dentro de un 10 %. (La primera redaccion de esta entrada, en el commit
@@ -1173,7 +1174,7 @@ pytest repetido sobre el codigo final (commit `36d5681`, despues de anadir `puls
 
     131 passed in 659.56s (0:10:59)
 
-Resumen de la sesion: `report/resumen_giro.md`.
+Resumen de la sesion: fichero de resumen de `report/` (retirado en el cierre de la entrega).
 
 ## Ampliacion: decisiones tras el resumen (2026-12-06)
 
@@ -1182,7 +1183,7 @@ encontrado, cota inferior del optimo, sin mas iteraciones; (2) la parametrizacio
 se queda, como limitacion documentada; (3) el caso debil se mantiene en la malla de 256;
 (4) al notebook ira solo `pulso_fuerte.png`, la rampa como fila de la tabla; (5)
 `run_all.py` sin argumentos calcula la base y redibuja la ampliacion; (6) los `*_rerun` se
-resumen en `report/reproducibilidad_giro.md` y se retiran; (7) Adam con numero de
+resumen en un fichero de reproducibilidad de `report/` (hoy, en el `README.md`) y se retiran; (7) Adam con numero de
 iteraciones fijo (211), sin repetir las ejecuciones hechas.
 
 ### Decision 3: los 24 G_k con nx = 512. Prediccion ANTES de medir
@@ -1227,7 +1228,7 @@ Medido, decision 3 (`python run_all.py pulso_debil_512`, 8 s, `results/pulso_deb
   explicada por la estimacion a mano mas la amplitud finita.
 - Los G_k cambian hasta un 1.9 % (del mayor) entre las dos mallas.
 
-Correccion de una afirmacion de Claude (2026-12-05, `limitaciones_giro.md`, punto 5): decia
+Correccion de una afirmacion de Claude (2026-12-05, fichero de limitaciones, punto 5): decia
 que "en la malla de 256 el intervalo optimo del caso debil (el 10 frente al 9) lo decide
 un error numerico de 1,2 pasos". Era una inferencia sin medida y la medida de hoy la
 desmiente: con nx = 512 el maximo sigue en el 10 con casi el mismo cociente. Retirada.
@@ -1579,13 +1580,13 @@ nueve medidas (portatil enchufado). Un proceso por medida, mediana de 3 repetici
 - Diferencias con `c6a0a97` en ficheros que ya existian: `src/dcfd/drive.py` (118 lineas
   anadidas al final, ninguna modificada), `run_all.py` (bloque del grupo `cierre` y una
   linea del arranque cambiada para que `cierre` no se calcule por defecto) y este log.
-- Resumen: `report/cierre_giro.md`. `CLAUDE.md` y `README.md` no se han tocado.
+- Resumen: fichero de resumen del cierre en `report/` (retirado en el cierre de la entrega). `CLAUDE.md` y `README.md` no se han tocado.
 
 ## Entrega: seccion de la ampliacion en el notebook y correcciones de la revision (2026-12-08, sesion autonoma, rama `entrega-final`)
 
 Prompt (resumen): dejar la entrega cerrada. Seccion nueva del notebook con la ampliacion (sin
 recalcular), 15 correcciones de la revision, `README.md`, `CLAUDE.md` y
-`report/limitaciones_giro.md` al dia, regenerar la entrega, pytest completo y, solo si todo
+el fichero de limitaciones al dia, regenerar la entrega, pytest completo y, solo si todo
 pasa, unir a `master` y etiquetar. Ningun calculo nuevo; cada numero, de
 `results/*.json`.
 
@@ -1614,7 +1615,7 @@ Errores y desajustes de esta sesion:
 4. Las celdas nuevas no llevaban `id` (aviso `MissingIDFieldWarning` en la primera
    ejecucion). nbconvert los anade al ejecutar; el fichero guardado ya los tiene.
 5. Fecha: las instrucciones situan la sesion autonoma de la ampliacion el 6 de diciembre; el repositorio
-   (`report/resumen_giro.md`, `git log`) dice 5 de diciembre, 16:20-20:05. El notebook usa la
+   (el resumen de esa sesion, `git log`) dice 5 de diciembre, 16:20-20:05. El notebook usa la
    del repositorio.
 6. Dos numeros de las correcciones no estan en ningun JSON y se calculan en el propio
    notebook: las celdas que ocupa el choque de Sod (2 con van Leer, 4 con van Albada, entre

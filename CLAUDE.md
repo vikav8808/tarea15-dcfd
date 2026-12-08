@@ -31,18 +31,17 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   CFL a lo largo de la optimizacion y coste del gradiente
 - `tools/mutate_hllc.py`  pruebas de mutacion del flujo HLLC sobre una copia temporal
 - `tools/build_notebook.py`  genera y ejecuta (en una carpeta vacia fuera del repositorio)
-  `notebooks/tarea15_entrega.ipynb`; ese fichero no se edita a mano
+  `notebooks/tarea15_entrega.ipynb` y lo exporta a `notebooks/tarea15_entrega.html`; esos ficheros no se editan a mano
 - `tests/`  pytest (153 tests, ~11 min: 117 de la base, 16 de `test_drive.py`, 4 de `test_shock.py` y 16 de
   `test_cierre.py`; `test_build_notebook.py` comprueba los numeros del notebook contra `results/`) · `run_all.py` regenera todas las figuras en
   `results/` (~57 min; grupos `validacion`, `gradiente`, `coste`, `optimizacion`; `--lista`)
-- `report/`  `claude_log.md` y los resumenes de la ampliacion (`resumen_giro.md`, `limitaciones_giro.md`,
-  `reproducibilidad_giro.md`, `cierre_giro.md`) e `informe_tarea15.tex`, el informe: es un entregable
+- `report/`  `claude_log.md` (registro de errores y medidas) e `informe_tarea15.tex`, el informe: es un entregable
   (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `../results/`; su texto no se edita sin que lo pida la autora)
-- `entrega/`  copia del notebook de entrega ejecutado, su HTML y `LEEME.txt`
 - `notebooks/tarea15.ipynb`  notebook de trabajo: importa `src/dcfd` (no copia codigo);
   `QUICK = True` (< 5 min) lee de `results/*.json` los numeros de la configuracion completa
 - `notebooks/tarea15_entrega.ipynb`  notebook de entrega, autocontenido (codigo de `dcfd` y
-  resultados incrustados), generado y ejecutado por `tools/build_notebook.py`
+  resultados incrustados), generado y ejecutado por `tools/build_notebook.py`, que deja a su lado
+  `tarea15_entrega.html` (copia de lectura, con nbconvert)
 
 ## Convenios
 - Estado `U` con forma `(4, nx, ny)`: `[rho, rho*u, rho*v, E]`; primitivas `[rho, u, v, p]`.
@@ -134,8 +133,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 ## Ampliacion: pulso de calentamiento
 - Codigo: `src/dcfd/drive.py` (fuente, perdida, diagnosticos) y `src/dcfd/shock.py`
   (Rankine-Hugoniot, NumPy); grupo `pulso` de `run_all.py`; tests `test_drive.py` (16) y
-  `test_shock.py` (4). Limitaciones con su medida: `report/limitaciones_giro.md`;
-  repeticion completa: `report/reproducibilidad_giro.md`; resumen: `report/resumen_giro.md`.
+  `test_shock.py` (4). Limitaciones: seccion 7.8 del notebook;
+  reproducibilidad: `README.md`; detalle de cada medida: `report/claude_log.md`.
 - `python run_all.py` sin argumentos calcula la base y solo redibuja la ampliacion; el calculo
   de la ampliacion (2 h 50 min) se pide con `python run_all.py pulso`.
 - Caso debil: E_tot = 1.2e-3, T_p = 0.3, K = 24, 640 pasos. Caso fuerte: E_tot = 0.8,
@@ -187,9 +186,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
     python run_all.py
     python run_all.py --lista            # grupos y partes; --solo-figuras redibuja
     cd notebooks && jupyter nbconvert --to notebook --execute --inplace tarea15.ipynb
-    python tools/build_notebook.py       # regenera y ejecuta notebooks/tarea15_entrega.ipynb (con el arbol
-                                         # limpio: si no, la primera celda dice "mas cambios sin guardar")
-    cp notebooks/tarea15_entrega.ipynb entrega/ && cd entrega && jupyter nbconvert --to html tarea15_entrega.ipynb
+    python tools/build_notebook.py       # regenera y ejecuta notebooks/tarea15_entrega.ipynb y su HTML (con el
+                                         # arbol limpio: si no, la primera celda dice "mas cambios sin guardar")
 
 ## Reglas de trabajo (de la hoja de tareas)
 1. Plan antes de codigo. 2. Tests antes de fiarse. 3. Un cambio por sesion y commit.
@@ -215,7 +213,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - [x] Ampliacion (2026-12-05 y 06, commit `c6a0a97`): pulso de calentamiento, fases G1 y G2,
   decisiones y limitaciones (seccion "Ampliacion" de este fichero). Sin seccion en el notebook.
 - [x] Cierre de la ampliacion (2026-12-08): SLSQP en el simplex, malla, rampa lisa,
-  `cost_malla` (seccion "Cierre de la ampliacion" de este fichero; `report/cierre_giro.md`)
+  `cost_malla` (seccion "Cierre de la ampliacion" de este fichero)
 - [x] Entrega (2026-12-08, commit `a4975b3`): seccion 7 del notebook (la ampliacion), correcciones de la
   revision, notebook de entrega regenerado
 - [x] Paso 6: informe (`report/informe_tarea15.tex`, 2026-12-08, commit `cdcd1a7`). PDF sin compilar en

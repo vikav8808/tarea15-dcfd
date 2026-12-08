@@ -3,7 +3,9 @@
     python tools/build_notebook.py            genera, ejecuta en una carpeta vacia
                                               fuera del repositorio y guarda el
                                               resultado ejecutado en
-                                              notebooks/tarea15_entrega.ipynb
+                                              notebooks/tarea15_entrega.ipynb y su
+                                              copia de lectura en
+                                              notebooks/tarea15_entrega.html
     python tools/build_notebook.py --sin-ejecutar   solo genera (sin salidas)
 
 El notebook de entrega no depende de src/ ni de results/:
@@ -34,6 +36,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "notebooks" / "tarea15.ipynb"
 TARGET = ROOT / "notebooks" / "tarea15_entrega.ipynb"
+HTML_TARGET = TARGET.with_suffix(".html")   # copia de lectura, junto al notebook
+RELEASE_TAG = "entrega-v1"                  # etiqueta del repositorio que lleva esta entrega
 REPO_URL = "https://github.com/vikav8808/tarea15-dcfd"
 SRC_DIR, RESULTS_DIR = "_dcfd_src", "_dcfd_results"
 
@@ -145,7 +149,7 @@ def build():
         unos 4 minutos con `QUICK = True`). La sección 7 (la ampliación) no se recalcula: muestra
         resultados y figuras ya calculados, incrustados aquí. Se genera de forma automática
         (`tools/build_notebook.py`, {stamp}, {origin}) a partir del repositorio del trabajo,
-        <{REPO_URL}>, donde están además:
+        <{REPO_URL}> (etiqueta `{RELEASE_TAG}`), donde están además:
 
         - `tests/`: los tests de `pytest` (soluciones exactas, conservación, orden de
           convergencia, JAX = NumPy, gradiente frente a diferencias finitas, optimización);
@@ -253,6 +257,12 @@ def execute_outside_repo(nb):
         return (tmp / TARGET.name).read_text(), seconds
 
 
+def export_html():
+    """Exporta el notebook ejecutado a HTML (nbconvert), junto al notebook."""
+    subprocess.run([sys.executable, "-m", "jupyter", "nbconvert", "--to", "html",
+                    "--output", HTML_TARGET.name, TARGET.name], cwd=TARGET.parent, check=True)
+
+
 if __name__ == "__main__":
     notebook = build()
     if "--sin-ejecutar" in sys.argv[1:]:
@@ -261,8 +271,10 @@ if __name__ == "__main__":
     else:
         executed, seconds = execute_outside_repo(notebook)
         TARGET.write_text(executed)
+        export_html()
         errors = [o for c in json.loads(executed)["cells"] for o in c.get("outputs", [])
                   if o.get("output_type") == "error"]
         print(f"{TARGET}: ejecutado fuera del repositorio en {seconds:.0f} s, "
-              f"{len(errors)} errores, {TARGET.stat().st_size / 1e6:.2f} MB")
+              f"{len(errors)} errores, {TARGET.stat().st_size / 1e6:.2f} MB; "
+              f"HTML en {HTML_TARGET.name}, {HTML_TARGET.stat().st_size / 1e6:.2f} MB")
         sys.exit(1 if errors else 0)
