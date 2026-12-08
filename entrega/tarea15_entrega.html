@@ -7820,7 +7820,7 @@ a.anchor-link {
 la configuración completa, y se ejecuta sin ningún otro fichero (Restart &amp; Run All;
 unos 4 minutos con <code>QUICK = True</code>). La sección 7 (el giro) no se recalcula: muestra
 resultados y figuras ya calculados, incrustados aquí. Se genera de forma automática
-(<code>tools/build_notebook.py</code>, 2026-12-08, commit <code>7016d7e</code>) a partir del repositorio del trabajo,
+(<code>tools/build_notebook.py</code>, 2026-12-08, commit <code>5946f1d</code>) a partir del repositorio del trabajo,
 <a href="https://github.com/vikav8808/tarea15-dcfd">https://github.com/vikav8808/tarea15-dcfd</a>, donde están además:</p>
 <ul>
 <li><code>tests/</code>: los tests de <code>pytest</code> (soluciones exactas, conservación, orden de
@@ -10010,7 +10010,7 @@ configuración en un proceso nuevo). Para leer el trabajo se puede saltar a la
 <p><strong>Datos de la configuración completa.</strong> La celda siguiente contiene, comprimidos, los
 ficheros de resultados que genera <code>python run_all.py</code> en el repositorio
 (<code>gradcheck.json</code>, <code>cost.json</code>, <code>opt_params.json</code>, <code>opt_multistart.json</code>, <code>opt_field.json</code>, <code>opt_hessian.json</code>, <code>opt_cost.json</code>, <code>giro_fuerte.json</code>, <code>giro_slsqp.json</code>, <code>giro_rampa_lisa.json</code>, <code>giro_simplex.json</code>, <code>giro_malla.json</code>, <code>giro_grad.json</code>, <code>giro_medidas.json</code>), tal como estaban el 2026-12-08 en el
-commit <code>7016d7e</code>. Al ejecutarla se escriben en <code>_dcfd_results/</code>. Con <code>QUICK = True</code> el
+commit <code>5946f1d</code>. Al ejecutarla se escriben en <code>_dcfd_results/</code>. Con <code>QUICK = True</code> el
 notebook muestra esos números junto a los que calcula en vivo en mallas reducidas.</p>
 </div>
 </div>
@@ -10023,7 +10023,7 @@ notebook muestra esos números junto a los que calcula en vivo en mallas reducid
 <div class="jp-InputPrompt jp-InputArea-prompt">In [12]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Generado por tools/build_notebook.py el 2026-12-08 (commit 7016d7e). No editar a mano.</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Generado por tools/build_notebook.py el 2026-12-08 (commit 5946f1d). No editar a mano.</span>
 <span class="c1"># Contenido: results/*.json de la configuracion completa, json -&gt; zlib -&gt; base64.</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">base64</span><span class="o">,</span><span class="w"> </span><span class="nn">json</span><span class="o">,</span><span class="w"> </span><span class="nn">zlib</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
@@ -21444,21 +21444,21 @@ reposo | vanleer    | 4.4e-02, 2.3e-02, 9.2e-03
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>   forward 128 pasos: 0.108 s, pico 326 MB (base 271 MB)
+<pre>   forward 128 pasos: 0.110 s, pico 324 MB (base 270 MB)
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>   grad 128 pasos: 1.131 s, pico 3016 MB (base 272 MB)
+<pre>   grad 128 pasos: 1.218 s, pico 3007 MB (base 272 MB)
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>   grad_ckpt 128 pasos: 0.652 s, pico 502 MB (base 271 MB)
+<pre>   grad_ckpt 128 pasos: 0.714 s, pico 510 MB (base 272 MB)
 </pre>
 </div>
 </div>
@@ -21473,8 +21473,8 @@ reposo | vanleer    | 4.4e-02, 2.3e-02, 9.2e-03
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>Medido en este notebook:
  pasos | t sim (s) | t grad (s) | t ckpt (s) | grad/sim | ckpt/sim | pico sim | pico grad | pico ckpt | añadida grad | añadida ckpt   (memoria en MB)
-   128 |    0.1080 |      1.131 |      0.652 |     10.5 |      6.0 |      326 |      3016 |       502 |         2523 |           37
-memoria tras importar JAX, antes de compilar: 271-272 MB | medido con el equipo enchufado: ['True']
+   128 |    0.1102 |      1.218 |      0.714 |     11.1 |      6.5 |      324 |      3007 |       510 |         2526 |           40
+memoria tras importar JAX, antes de compilar: 270-272 MB | medido con el equipo enchufado: ['True']
 
 Barrido completo (results/cost.json):
  pasos | t sim (s) | t grad (s) | t ckpt (s) | grad/sim | ckpt/sim | pico sim | pico grad | pico ckpt | añadida grad | añadida ckpt   (memoria en MB)
@@ -22084,7 +22084,7 @@ umbral relativo al autovalor maximo | autovalores por debajo | fraccion del erro
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>medido aqui: malla 16 x 16, 20 pasos (mediana de 5 llamadas, sin compilacion)
-  problema B:   256 incognitas -&gt;    13.4 ms por gradiente
+  problema B:   256 incognitas -&gt;    13.8 ms por gradiente
 
 Comparacion A frente a B, 32 x 32 y 39 pasos (results/opt_cost.json):
   problema A:     4 incognitas -&gt;   110.4 ms por gradiente
@@ -22820,7 +22820,7 @@ coste: gradiente / simulacion = 8.4 (debil), 9.4 (fuerte, con checkpointing); si
 <li><strong>Paso de tiempo fijo y sin garantía de positividad.</strong> El CFL máximo fue 0,294 en el punto final y 0,375 a lo largo de la optimización desde el reparto uniforme. $E_\text{tot} = 0{,}8$ se eligió para que los 666 pulsos cuadrados cumplieran CFL $\le 0{,}4$; con más energía el esquema puede fallar.</li>
 <li><strong>El caso débil y el fuerte no son comparables</strong> como un mismo problema con distinta energía (sección 7.6).</li>
 </ul>
-<p>[COMPLETAR POR LA AUTORA: por qué se eligió este problema como giro y qué relación tiene con su interés (fusión por confinamiento inercial u otro), si quiere decirlo.]</p>
+<p>Este problema se eligió como giro porque es una versión mínima de la compresión de un blanco en fusión por confinamiento inercial, que conecta con el Máster en Ciencia y Tecnología Nuclear: ahí la forma temporal del pulso importa tanto como su energía.</p>
 </div>
 </div>
 </div>
@@ -22900,7 +22900,7 @@ coste: gradiente / simulacion = 8.4 (debil), 9.4 (fuerte, con checkpointing); si
 <li>Hubo dos sesiones autónomas, sin la autora delante, con el encargo escrito de antemano: la del giro (5 de diciembre de 2026, de 16:20 a 20:05; <code>report/resumen_giro.md</code>) y la del cierre del giro (8 de diciembre, de 19:15 a 20:15; <code>report/cierre_giro.md</code>). Una tercera sesión autónoma, de integración, añadió la sección 7 y las correcciones de una revisión del notebook, y generó esta entrega.</li>
 <li>El 8 de diciembre hubo una revisión independiente que recalculó con NumPy resultados del giro. Sus valores de $\rho_c(T)$ en las tres mallas se dieron como referencia en el encargo del cierre, y los de <code>results/giro_malla.json</code> coinciden con ellos a $2{,}0\cdot10^{-11}$. El guion de esa revisión no está en el repositorio.</li>
 </ul>
-<p>[COMPLETAR POR LA AUTORA: quién hizo la revisión independiente del 8 de diciembre y con qué herramienta.]</p>
+<p>La revisión la hizo otra instancia de Claude (Anthropic), en una conversación aparte y sin haber participado en el trabajo. No tenía JAX: recalculó los resultados con el solver gemelo en NumPy (<code>numpy_reference.py</code>) más la fuente, y comprobó las condiciones de óptimo por diferencias finitas.</p>
 <p><strong>Cómo se verificó.</strong></p>
 <ul>
 <li>Cada pieza tiene tests de <code>pytest</code> (153 en total) contra soluciones exactas, conservación, orden de convergencia y equivalencia JAX = NumPy; las cotas de los tests se fijan antes de ejecutarlos y no se relajan para que pasen.</li>
@@ -22911,9 +22911,8 @@ coste: gradiente / simulacion = 8.4 (debil), 9.4 (fuerte, con checkpointing); si
 <li>Todas las figuras y números se regeneran con <code>python run_all.py</code> (la base), <code>python run_all.py giro</code> y <code>python run_all.py cierre</code>, y este notebook se ha ejecutado completo con <code>jupyter nbconvert --execute</code>.</li>
 </ul>
 <p><strong>Qué revisó y decidió la autora.</strong></p>
-<p>[COMPLETAR POR LA AUTORA: qué partes del código, de los tests y de los resultados revisó personalmente y cómo.]</p>
-<p>[COMPLETAR POR LA AUTORA: qué decisiones de planteamiento tomó (casos de validación, criterios fijados de antemano, elección del giro, decisiones del 6 de diciembre sobre el caso fuerte) y cuáles propuso el asistente.]</p>
-<p>[COMPLETAR POR LA AUTORA: valoración propia del uso de la IA en este trabajo.]</p>
+<p>La autora encargó una revisión independiente de la entrega antes de enviarla y decidió, a partir de ella, qué se corregía y qué se añadía.</p>
+<p>La autora eligió la tarea, el orden de trabajo (primero la tarea estricta y después un giro que no la modificara) y la idea del giro: una fuente de calentamiento cuyo reparto en el tiempo se optimiza con el gradiente. También decidió incluir el giro en la entrega, cerrar su convergencia con un optimizador con restricciones cuando la revisión mostró que Adam no había convergido, y qué figuras y supuestos van en el informe. Los casos de validación, los criterios numéricos y la implementación los propuso el asistente.</p>
 </div>
 </div>
 </div>
@@ -22938,7 +22937,7 @@ coste: gradiente / simulacion = 8.4 (debil), 9.4 (fuerte, con checkpointing); si
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Tiempo total de ejecucion del notebook: 205 s (QUICK = True)
+<pre>Tiempo total de ejecucion del notebook: 217 s (QUICK = True)
 </pre>
 </div>
 </div>
