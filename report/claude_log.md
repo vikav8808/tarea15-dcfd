@@ -1453,3 +1453,46 @@ la hipotesis queda SIN establecer, aunque el cociente baje. Si se cumple mi pred
 - Dos errores mios detectados al revisar (filas del 2026-12-08 en la tabla): la linea de
   "iteraciones" de la primera version de la figura y la premisa del test de la malla
   reducida. Tests nuevos: `tests/test_cierre.py`, 16 pasan en 19 s.
+
+### Punto 2. Medido despues (`python run_all.py giro_malla`, 163 s, `results/giro_malla.json`)
+
+    pulso     nx   celdas  rho_c(T)       dif. NumPy  s_c      CFL max  max en t   instante  max/rho_c(T)-1
+    cuadrado   256   10    2.4633203786   +1.8e-12    1.07018  0.2329   2.465535   0.50060   9.0e-4
+    cuadrado   512   20    2.4764937849   +1.6e-11    1.07347  0.2329   2.476570   0.50010   3.1e-5
+    cuadrado  1024   40    2.4881582074   -7.5e-12    1.07398  0.2329   2.488432   0.49985   1.1e-4
+    Adam       256   10    2.5919407476   +8.1e-12    1.00933  0.2949   2.592180   0.50020   9.2e-5
+    Adam       512   20    2.6129091122   -1.3e-11    1.00654  0.2950   2.614588   0.49950   6.4e-4
+    Adam      1024   40    2.6188488198   +2.0e-11    1.00735  0.2950   2.623330   0.49934   1.7e-3
+    SLSQP      256   10    2.5951899063   -           1.00894  0.2938   2.595887   0.50040   2.7e-4
+    SLSQP      512   20    2.6169493260   -           1.00665  0.2940   2.617686   0.49970   2.8e-4
+    SLSQP     1024   40    2.6205816186   -           1.00803  0.2940   2.622884   0.49955   8.8e-4
+
+    cambio de rho_c(T), 256->512 y 512->1024: cuadrado +0.01317, +0.01166 (cociente 1.13);
+    Adam +0.02097, +0.00594 (3.5); SLSQP +0.02176, +0.00363 (6.0)
+    ventaja sobre el cuadrado: Adam +5.22 %, +5.51 %, +5.25 %; SLSQP +5.35 %, +5.67 %, +5.32 %
+    SLSQP - Adam en rho_c(T): +0.00325, +0.00404, +0.00173
+
+"Cuadrado" es el mejor cuadrado con un 1 % repartido (`runs.cuadrado.start_fractions`).
+En todas las filas rho y p minimas positivas (rho minima entre 0.115 y 0.187). El maximo
+en el tiempo es el de la muestra (un valor por paso); con parabola por tres puntos el
+instante cambia menos de 1e-4.
+
+- Comprobacion del encargo: los seis valores coinciden con el script de NumPy; mayor
+  diferencia 2.0e-11 (cota 1e-8).
+- Discrepancia pequena con el encargo, sin ajustar: el instante del maximo del punto de
+  Adam en 1024 es 0.49934, fuera (por 1.6e-4) del intervalo 0.4995-0.5006 que daba el
+  script. Los demas caen dentro.
+- rho_c(T) NO esta convergido en malla: el cuadrado sube casi lo mismo en cada
+  refinamiento (cociente 1.13). La ventaja de los pulsos optimizados sobre el cuadrado si
+  es estable: entre +5.2 % y +5.7 % en las tres mallas.
+- En 1024 los pulsos optimizados en 256 ya no tienen el maximo en T: lo adelantan 4.5e-4
+  (SLSQP) y 6.6e-4 (Adam), y el maximo en el tiempo de Adam (2.62333) supera al de SLSQP
+  (2.62288). La ventaja de SLSQP sobre Adam (0.07 % a 0.16 %) es menor que el cambio de
+  cualquiera de los dos con la malla (0.9 % a 1.1 % entre 256 y 1024).
+- Prediccion 1: acierto (2e-11; no empeora de forma apreciable en 1024).
+- Prediccion 2: acierto en que casi no cambia (menos de 2e-4); "sube un poco" no se ve.
+- Prediccion 3: acierto en el intervalo (1.0074 en 1024) y en el cuadrado (+0.0038), pero
+  la bajada no es monotona: 1.0093, 1.0065, 1.0074.
+- Prediccion 4: acierto a medias: en 1024 la ventaja de SLSQP sobre Adam es menor que en
+  256 (+0.0017 frente a +0.0032) y no cambia de signo, pero en 512 es mayor (+0.0040).
+- Prediccion 5: acierto (9.2e-5 y 2.7e-4 en 256; ningun maximo al final de la simulacion).
