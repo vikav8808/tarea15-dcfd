@@ -23,6 +23,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - `src/dcfd/branches.py`  cambios de rama de HLLC (min/max de Davis, `where`): distancia
   de cada incognita al cambio de rama mas cercano, con `jax.jvp`
 - `src/dcfd/cost.py`  medida de memoria (VmHWM) y tiempo del gradiente (un proceso por medida)
+- `src/dcfd/drive.py`, `src/dcfd/shock.py`  el giro (ver la seccion "Giro")
 - `src/dcfd/optimize.py`  paso 4: Adam (Optax) dentro de `lax.scan`, apto para `vmap`;
   problema A (4 parametros del pulso periodico, `theta` escalado, anchura en log);
   problema B (densidad inicial completa, `rho0 = exp(q)`) con Adam y con L-BFGS
@@ -31,9 +32,12 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - `tools/mutate_hllc.py`  pruebas de mutacion del flujo HLLC sobre una copia temporal
 - `tools/build_notebook.py`  genera y ejecuta (en una carpeta vacia fuera del repositorio)
   `notebooks/tarea15_entrega.ipynb`; ese fichero no se edita a mano
-- `tests/`  pytest (131 tests, ~11 min; los 111 de la base, ~10 min, 613 s) · `run_all.py` regenera todas las figuras en
+- `tests/`  pytest (153 tests, ~11 min: 117 de la base, 16 de `test_drive.py`, 4 de `test_shock.py` y 16 de
+  `test_cierre.py`; `test_build_notebook.py` comprueba los numeros del notebook contra `results/`) · `run_all.py` regenera todas las figuras en
   `results/` (~57 min; grupos `validacion`, `gradiente`, `coste`, `optimizacion`; `--lista`)
-- `report/`  informe LaTeX y `claude_log.md`
+- `report/`  `claude_log.md` y los resumenes del giro (`resumen_giro.md`, `limitaciones_giro.md`,
+  `reproducibilidad_giro.md`, `cierre_giro.md`). No hay informe LaTeX: el entregable es el notebook
+- `entrega/`  copia del notebook de entrega ejecutado, su HTML y `LEEME.txt`
 - `notebooks/tarea15.ipynb`  notebook de trabajo: importa `src/dcfd` (no copia codigo);
   `QUICK = True` (< 5 min) lee de `results/*.json` los numeros de la configuracion completa
 - `notebooks/tarea15_entrega.ipynb`  notebook de entrega, autocontenido (codigo de `dcfd` y
@@ -147,7 +151,29 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
      `giro_fuerte.json` se cortaron por tiempo (211 y 207) y no se repiten.
 - Gradiente del giro: no cumple 1e-6 en los h de `H_REQUIREMENT` (redondeo amplificado
   unas 800 veces en el caso debil); dar siempre la ventana de h de cada tabla.
-- No escribir todavia la seccion del notebook sobre el giro ni nada del informe.
+- La seccion 7 del notebook (el giro) NO recalcula: lee `results/giro_*.json` (lista `RESULT_FILES`
+  de `tools/build_notebook.py`) y lleva `giro_fuerte.png` y `giro_slsqp.png` como adjuntos de sus
+  celdas de texto. Si cambia un PNG de `results/`, hay que volver a incrustarlo (lo detecta
+  `test_giro_figures_are_embedded_unchanged`).
+
+## Cierre del giro (2026-12-08, grupo `cierre` de `run_all.py`)
+- Partes: `giro_slsqp`, `giro_malla`, `giro_rampa_lisa`, `cost_malla`. No se calculan por defecto
+  ni con el grupo `giro`. Funciones anadidas a `drive.py`: `interval_power`,
+  `simulate_history_of_power`, `ramp_fractions`, `maximize_on_simplex`; tests en `test_cierre.py`.
+- SLSQP sobre las fracciones (sin softmax): desde el punto de Adam (42 evaluaciones) y desde
+  uniforme (93) acaba en el mismo pulso, rho_c = 2.59519 (+0.13 % sobre Adam, +5.14 % sobre el
+  mejor cuadrado exacto 2.46833, +5.35 % sobre el cuadrado con un 1 % repartido 2.46332).
+- Como decirlo: MAXIMO LOCAL del simplex en la malla de 256, alcanzado desde dos partidas
+  (condiciones de optimo a 5.8e-6 de lambda). Nunca "el optimo" ni "maximo global".
+- rho_c(T) NO esta convergido en malla (el cuadrado sube 0.0132 y 0.0117 al refinar); la ventaja
+  sobre el cuadrado si es estable (+5.2 a +5.7 %). La ventaja de SLSQP sobre Adam (0.13 %) es
+  menor que el efecto de la malla (1 %).
+- Dos "mejor cuadrado": el exacto (2.4683, `giro_fuerte.json` `comparison.square`) y el de un
+  1 % repartido (2.4633, partida de Adam y el de `giro_malla.json`). Decir siempre cual.
+- Mejor rampa lisa: 2.50537. `cost_malla`: gradiente / simulacion 10.1, 15.0, 10.7 en 16, 32 y 64;
+  la hipotesis del trafico de memoria NO queda apoyada (una sola pasada).
+- scipy 1.18: el callback de SLSQP recibe el punto de prueba, no el aceptado; la historia fiable
+  es la de evaluaciones.
 
 ## Soluciones de referencia
 - Sod: Riemann exacto, p* = 0.30313, u* = 0.92745 (Toro, tabla 4.2).
@@ -160,7 +186,9 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
     python run_all.py
     python run_all.py --lista            # grupos y partes; --solo-figuras redibuja
     cd notebooks && jupyter nbconvert --to notebook --execute --inplace tarea15.ipynb
-    python tools/build_notebook.py       # regenera y ejecuta notebooks/tarea15_entrega.ipynb
+    python tools/build_notebook.py       # regenera y ejecuta notebooks/tarea15_entrega.ipynb (con el arbol
+                                         # limpio: si no, la primera celda dice "mas cambios sin guardar")
+    cp notebooks/tarea15_entrega.ipynb entrega/ && cd entrega && jupyter nbconvert --to html tarea15_entrega.ipynb
 
 ## Reglas de trabajo (de la hoja de tareas)
 1. Plan antes de codigo. 2. Tests antes de fiarse. 3. Un cambio por sesion y commit.
@@ -185,4 +213,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   nominal, hasta 7,7e-9), `results/sod.json`, tiempos de los tests.
 - [x] Giro (2026-12-05 y 06, etiqueta `giro-v1`): pulso de calentamiento, fases G1 y G2,
   decisiones y limitaciones (seccion "Giro" de este fichero). Sin seccion en el notebook.
-- [ ] Paso 6: informe LaTeX (6-10 pag.), log, presentacion de 10 min
+- [x] Cierre del giro (2026-12-08, rama `giro-cierre`): SLSQP en el simplex, malla, rampa lisa,
+  `cost_malla` (seccion "Cierre del giro" de este fichero; `report/cierre_giro.md`)
+- [x] Entrega (2026-12-08, etiqueta `giro-v2`): seccion 7 del notebook (el giro), correcciones de la
+  revision, notebook de entrega regenerado
+- [ ] Presentacion de 10 min

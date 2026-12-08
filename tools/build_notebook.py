@@ -14,6 +14,8 @@ El notebook de entrega no depende de src/ ni de results/:
 - los numeros de la configuracion completa (results/*.json que lee el notebook)
   van incrustados en una celda de datos, con fecha y commit, que los escribe en
   `_dcfd_results/`;
+- las dos figuras del giro (RESULT_FIGURES) ya van incrustadas en el notebook de
+  origen como adjuntos de sus celdas de texto y se copian tal cual;
 - la celda de imports cambia solo las rutas (ROOT, RESULTS).
 El resultado no se edita a mano: se vuelve a generar con este script.
 """
@@ -61,10 +63,20 @@ MODULES = [
     ("optimize.py", "Optimización: problema A (4 parámetros del pulso periódico) y problema B "
                     "(campo inicial de densidad completo) con Adam (Optax) dentro de "
                     "`lax.scan`, L-BFGS, espectro del hessiano y coste del gradiente."),
+    ("drive.py", "El giro (sección 7): fuente de calentamiento $P(t)\\,g(x)$ en la ecuación de la "
+                 "energía, simulación con la fuente (`simulate_driven`), pérdida, diagnósticos, "
+                 "familia de rampas y optimización con SLSQP sobre el símplex. La sección 7 solo "
+                 "muestra su código y sus resultados guardados: no lo ejecuta."),
 ]
 # resultados de la configuracion completa que lee el notebook
 RESULT_FILES = ["gradcheck.json", "cost.json", "opt_params.json", "opt_multistart.json",
-                "opt_field.json", "opt_hessian.json", "opt_cost.json"]
+                "opt_field.json", "opt_hessian.json", "opt_cost.json",
+                # el giro (seccion 7): solo se leen, no se recalculan
+                "giro_fuerte.json", "giro_slsqp.json", "giro_rampa_lisa.json", "giro_simplex.json",
+                "giro_malla.json", "giro_grad.json", "giro_medidas.json"]
+# figuras del giro: van incrustadas en las celdas de texto de notebooks/tarea15.ipynb
+# como adjuntos (attachment:<nombre>), copia exacta de results/<nombre>
+RESULT_FIGURES = ["giro_fuerte.png", "giro_slsqp.png"]
 
 OLD_PATHS = '''# raiz del repositorio: este notebook vive en <repo>/notebooks
 ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
@@ -130,14 +142,15 @@ def build():
     about = _cell("markdown", textwrap.dedent(f"""\
         **Sobre este notebook.** Es autocontenido: incluye el código del solver y los números de
         la configuración completa, y se ejecuta sin ningún otro fichero (Restart & Run All;
-        unos 4 minutos con `QUICK = True`). Se genera de forma automática
+        unos 4 minutos con `QUICK = True`). La sección 7 (el giro) no se recalcula: muestra
+        resultados y figuras ya calculados, incrustados aquí. Se genera de forma automática
         (`tools/build_notebook.py`, {stamp}, {origin}) a partir del repositorio del trabajo,
         <{REPO_URL}>, donde están además:
 
         - `tests/`: los tests de `pytest` (soluciones exactas, conservación, orden de
           convergencia, JAX = NumPy, gradiente frente a diferencias finitas, optimización);
         - `run_all.py`: el programa que genera todos los resultados y figuras de la
-          configuración completa (`results/`);
+          configuración completa (`results/`), incluidos los del giro (grupos `giro` y `cierre`);
         - `report/claude_log.md`: el registro de los errores y respuestas engañosas de Claude
           durante el trabajo, con cómo se detectó y se corrigió cada uno."""))
 

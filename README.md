@@ -2,11 +2,12 @@
 
 **Autora:** Viktoria Kvartyuk  
 **Asignatura:** Métodos Numéricos Avanzados, Máster en Ciencia y Tecnología Nuclear (UPM); trabajo «CFD con LLMs» (prof. Pedro Velarde)  
-**Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa).
+**Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa). Como extensión («giro»), optimiza la forma temporal de un pulso de calentamiento de energía fija para comprimir el centro del dominio.
+**Entrega:** `entrega/tarea15_entrega.ipynb` (autocontenido y ejecutado) y su copia `entrega/tarea15_entrega.html`; etiqueta `giro-v2`.
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
-    pytest -q            # 131 tests (111 de la base, 16 de drive y 4 de shock), unos 11 minutos (656 s)
+    pytest -q            # 153 tests (117 de la base, 16 de drive, 4 de shock y 16 de cierre), unos 11 minutos
     python run_all.py    # calcula la base (unos 57 minutos) y redibuja las figuras del giro
 
 Con ROS 2 cargado en la terminal, `pytest` necesita:
@@ -20,6 +21,10 @@ Notebooks (Restart & Run All; unos 4 minutos con `QUICK = True`, unos 20 con `Fa
 - `notebooks/tarea15_entrega.ipynb`: el mismo notebook, autocontenido (codigo de `dcfd`
   y resultados incrustados; no necesita el repositorio). No se edita a mano: lo genera
   y lo ejecuta, en una carpeta vacia fuera del repositorio, `python tools/build_notebook.py`.
+  `entrega/` lleva una copia de ese fichero, su HTML y `LEEME.txt`.
+- La seccion 7 de los dos (el giro) no se recalcula: muestra los `results/giro_*.json` y
+  dos figuras de `results/`, incrustadas como adjuntos. `tests/test_build_notebook.py`
+  comprueba contra `results/` los numeros de esa seccion y los de la revision del 2026-12-08.
 
 Probado con Python 3.14.4 en Linux; `requirements.txt` fija las versiones exactas
 usadas (salida de `pip freeze` del entorno de trabajo).
@@ -49,7 +54,7 @@ portatil enchufado y en CPU: 3424 s (57 min 4 s) en total. `sod` se midio aparte
 | | `opt_lbfgs` | `opt_lbfgs.json`: problema B con L-BFGS y coste frente a Adam | 10 min 46 s |
 | | `cfl_history` | `cfl_history.json`: CFL a lo largo de la optimizacion | 3 min 14 s |
 
-### Grupo `giro`: pulso de calentamiento (rama `giro-pulso`)
+### Grupo `giro`: pulso de calentamiento
 
 Problema cuasi-1D sobre el mismo solver (256 x 4, gamma = 5/3, periodico, van Albada,
 split): una fuente de calentamiento `P(t) g(x)` centrada en x = 0, con `P(t)` constante
@@ -92,6 +97,20 @@ bit con los originales salvo los tiempos y una iteracion de Adam
 - `--sufijo=_rerun` hace que los ficheros se lean y escriban con ese sufijo
   (`giro_fuerte_rerun.json`, ...), sin tocar los que ya hay.
 - Limitaciones del giro, cada una con su medida: `report/limitaciones_giro.md`.
+
+### Grupo `cierre`: cierre del giro (2026-12-08)
+
+No se calcula por defecto ni con el grupo `giro`: `python run_all.py cierre` o cada parte
+por su nombre. Sin argumentos, `run_all.py` solo redibuja `giro_slsqp.png`. Tiempos del
+2026-12-08 (portatil enchufado); resumen en `report/cierre_giro.md`. Tests de lo que
+anade a `drive.py`: `tests/test_cierre.py` (16).
+
+| Parte | Que genera en `results/` | Tiempo |
+|---|---|---|
+| `giro_slsqp` | `giro_slsqp.json`, `giro_slsqp.png`: maximo de rho_c(T) sobre las fracciones de energia (simplex, sin softmax) con SLSQP; prueba en el caso debil y caso fuerte desde el punto de Adam y desde uniforme (necesita `giro_barrido.json`, `giro_fuerte.json`, `giro_simplex.json`) | 19 min 29 s |
+| `giro_malla` | `giro_malla.json`: mejor cuadrado, punto de Adam y punto de SLSQP con nx = 256, 512 y 1024, sin optimizar | 2 min 43 s |
+| `giro_rampa_lisa` | `giro_rampa_lisa.json`: rampa lisa de 3 parametros con Nelder-Mead (3 partidas, 100 simulaciones cada una) | 4 min 26 s |
+| `cost_malla` | `cost_malla.json`: gradiente / simulacion con 128 pasos en mallas 16, 32 y 64 (base, no giro; solo Linux) | 1 min 3 s |
 
 ### Uso
 

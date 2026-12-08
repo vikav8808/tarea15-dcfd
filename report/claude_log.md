@@ -1580,3 +1580,44 @@ nueve medidas (portatil enchufado). Un proceso por medida, mediana de 3 repetici
   anadidas al final, ninguna modificada), `run_all.py` (bloque del grupo `cierre` y una
   linea del arranque cambiada para que `cierre` no se calcule por defecto) y este log.
 - Resumen: `report/cierre_giro.md`. `CLAUDE.md` y `README.md` no se han tocado.
+
+## Entrega: seccion del giro en el notebook y correcciones de la revision (2026-12-08, sesion autonoma, rama `entrega-final`)
+
+Prompt (resumen): dejar la entrega cerrada. Seccion nueva del notebook con el giro (sin
+recalcular), 15 correcciones de la revision, `README.md`, `CLAUDE.md` y
+`report/limitaciones_giro.md` al dia, regenerar la entrega, pytest completo y, solo si todo
+pasa, unir a `master` con la etiqueta `giro-v2`. Ningun calculo nuevo; cada numero, de
+`results/*.json`.
+
+Que se ha hecho:
+
+- `notebooks/tarea15.ipynb`: seccion 7 (el giro) con 5 celdas de codigo que solo leen
+  `results/giro_*.json`; las figuras `giro_fuerte.png` y `giro_slsqp.png` van como adjuntos de
+  las celdas de texto. Las 15 correcciones de la revision. Seccion "Uso de IA" reescrita con
+  hechos del repositorio y cinco lineas `[COMPLETAR POR LA AUTORA: ...]`.
+- `tools/build_notebook.py`: incrusta `drive.py` y los siete JSON del giro.
+- `tests/test_build_notebook.py`: 6 tests nuevos (numeros de la seccion 7 y de las
+  correcciones contra `results/`, figuras incrustadas sin cambios, la seccion 7 no simula,
+  numero de tests citado). Total: 153 tests.
+
+Errores y desajustes de esta sesion:
+
+1. El encargo daba por hecho "el test que ya comprueba los numeros del notebook". No
+   existia: `test_build_notebook.py` solo comprobaba la construccion. Se han escrito los
+   tests nuevos en ese fichero. Como se detecto: al ir a anadir los numeros al test.
+2. Escribi "150 tests" en el notebook antes de terminar los tests nuevos; son 153. Lo
+   detecto `--collect-only`; ahora lo comprueba
+   `test_number_of_tests_quoted_in_the_notebook_and_readme`.
+3. La funcion que escribe numeros en notacion cientifica producia `$-$$...$` con valores
+   negativos. Detectado al ver la tabla en el notebook ejecutado; arreglado pasando el signo
+   dentro de la formula.
+4. Las celdas nuevas no llevaban `id` (aviso `MissingIDFieldWarning` en la primera
+   ejecucion). nbconvert los anade al ejecutar; el fichero guardado ya los tiene.
+5. Fecha: el encargo situa la sesion autonoma del giro el 6 de diciembre; el repositorio
+   (`report/resumen_giro.md`, `git log`) dice 5 de diciembre, 16:20-20:05. El notebook usa la
+   del repositorio.
+6. Dos numeros de las correcciones no estan en ningun JSON y se calculan en el propio
+   notebook: las celdas que ocupa el choque de Sod (2 con van Leer, 4 con van Albada, entre
+   el 5 y el 95 % del salto de presion, 100 celdas) y el minimo del limitador de van Albada
+   (-0,21 en a = -0,41, que tambien comprueba un test). No son simulaciones nuevas del giro
+   ni tocan `results/`.

@@ -1,7 +1,8 @@
 # Limitaciones del giro (pulso de calentamiento)
 
-Rama `giro-pulso`, 2026-12-05. Cada limitación va con la medida que la respalda y el
-fichero de `results/` donde está. El detalle, las predicciones previas y los errores
+Rama `giro-pulso`, 2026-12-05; actualizado el 2026-12-08 con el cierre del giro (SLSQP en el
+símplex, malla y rampa lisa: puntos 2, 4 y 11 revisados y punto 12 nuevo). Cada limitación va
+con la medida que la respalda y el fichero de `results/` donde está. El detalle, las predicciones previas y los errores
 están en `report/claude_log.md`.
 
 Problema: cuasi-1D sobre el solver 2D (256 × 4, γ = 5/3, periódico, van Albada, split),
@@ -35,14 +36,19 @@ Las tres se cortaron por presupuesto o por número de iteraciones, todavía subi
 | Adam desde uniforme | 207 | 2,4712 | +1,7e-4 | difieren un 38 % |
 | Adam desde rampa | 211 | 2,4560 | +5,3e-5 | no medido |
 
-No se sabe cuánto falta ni a qué pulso tienden. Las partidas no acaban en el mismo pulso:
+Con Adam no se sabe cuánto falta ni a qué pulso tienden. Las partidas no acaban en el mismo pulso:
 la distancia máxima de fracciones es 0,45 entre mejor cuadrado y uniforme, 0,41 entre
 mejor cuadrado y rampa y 0,15 entre uniforme y rampa. La partida aleatoria no se ha
 ejecutado, y la rampa y la uniforme no se han probado con L-BFGS.
 
-El resultado del caso fuerte (ρ_c = 2,592, s_c = 1,0093, +5,0 % sobre el mejor cuadrado)
-se presenta por tanto como el mejor pulso encontrado: una cota inferior de lo que se puede
-conseguir con esta energía, no el óptimo. No se le dan más iteraciones.
+El mejor resultado de Adam (ρ_c = 2,592, s_c = 1,0093, +5,0 % sobre el mejor cuadrado) es
+donde se cortó, no un óptimo. No se le dan más iteraciones.
+
+**Actualización del 2026-12-08.** Ya no es cierto que ninguna optimización del caso fuerte
+convergiera: SLSQP sobre las fracciones de energía, sin softmax, termina por su propio
+criterio (estado 0, sin corte por tiempo) desde el punto de Adam y desde el reparto
+uniforme, en el mismo pulso (punto 12). Las ejecuciones de Adam siguen sin converger; el
+punto de SLSQP queda un 0,13 % por encima del mejor de ellas.
 
 Las ejecuciones guardadas de Adam desde el mejor cuadrado y desde uniforme se cortaron por
 tiempo (presupuesto de 4500 s), no por número de iteraciones: por eso tienen 211 y 207.
@@ -67,7 +73,10 @@ En el punto de L-BFGS (activos 20, 23 y 24) las derivadas de los activos coincid
 gradiente respecto a theta_k lleva el factor s_k y es nulo. La parametrización no deja
 volver a encender un intervalo apagado.
 
-La parametrización se mantiene; esto queda como limitación.
+La parametrización softmax se mantiene para Adam y L-BFGS; esto queda como limitación de
+esas ejecuciones. Desde el 2026-12-08 hay además una optimización sin softmax (SLSQP con
+cotas y la igualdad Σ f_k = 1, punto 12), que sí puede apagar y volver a encender intervalos:
+desde el reparto uniforme acaba con 8 intervalos activos y los demás por debajo de 2e-12.
 
 Reinicio de L-BFGS desde ese punto mezclado con un 1 % de energía uniforme
 (`giro_reinicio.json`, 41 iteraciones, 116 evaluaciones, 882 s):
@@ -190,8 +199,10 @@ la regla de trabajo. No hay predicción previa de G2.2 y no se ha reconstruido d
 
 ## 11. Otras
 
-- **Malla y esquema únicos.** Todo está en 256 × 4 con van Albada y split, salvo la medida
-  del punto 5. No hay estudio de convergencia en malla del caso fuerte, que tiene choques.
+- **Esquema único; malla del caso fuerte medida, no convergida.** Todo está con van Albada y
+  split. Las optimizaciones del caso fuerte son todas en 256 × 4. Desde el 2026-12-08 hay una
+  evaluación en 512 y 1024 celdas de los pulsos ya encontrados, sin reoptimizar (punto 12):
+  ρ_c(T) no está convergido.
 - **`jax.vmap` no acelera en esta malla.** Un lote de 48 simulaciones tarda unos 19 s
   frente a 10,5 s sueltas; los barridos se lanzan como simulaciones sueltas en 8 hilos
   (8 simulaciones en 1,6 s frente a 8,6 s en serie, resultados idénticos).
@@ -205,3 +216,49 @@ la regla de trabajo. No hay predicción previa de G2.2 y no se ha reconstruido d
   (con) frente a 2,29 s (sin); repetición 2,29 s frente a 2,09 s. Una medida de cada.
 - **Fuente de primer orden en el tiempo.** Se suma después de cada paso del solver; no se
   ha medido su efecto.
+
+## 12. Cierre (2026-12-08): SLSQP, malla y rampa lisa
+
+Resultados en `giro_slsqp.json`, `giro_malla.json` y `giro_rampa_lisa.json`; tablas completas
+en `report/cierre_giro.md`.
+
+**SLSQP en el símplex.** Desde el punto de Adam (42 evaluaciones) y desde el reparto uniforme
+(93) acaba en el mismo pulso: fracciones a 3,5e-5, ρ_c = 2,59519, s_c = 1,0089, CFL máximo
+0,294. Es +0,13 % sobre el punto de Adam, +5,14 % sobre el mejor cuadrado exacto (2,46833) y
++5,35 % sobre el cuadrado con un 1 % repartido (2,46332). Lo que eso NO establece:
+
+- **No es un máximo global.** Cumple las condiciones de óptimo del símplex a 5,8e-6 de λ
+  (2,5e-5 desde uniforme), sin apagados por encima; no al 1e-6 de `is_simplex_optimum`. Dos
+  partidas que coinciden son un indicio, no una prueba. No se han probado más partidas.
+- **La forma del pulso está casi empatada.** Los apagados 14, 15, 16 y 19 tienen la derivada
+  entre un 0,12 % y un 0,50 % por debajo de λ. Los huecos del pulso no son un rasgo robusto.
+- **Es de la malla de 256.** No se ha reoptimizado en 512 ni en 1024.
+
+**Malla.** Los pulsos, sin reoptimizar, con 256, 512 y 1024 celdas:
+
+| Pulso | 256 | 512 | 1024 |
+|---|---|---|---|
+| Mejor cuadrado con un 1 % repartido | 2,46332 | 2,47649 | 2,48816 |
+| Adam | 2,59194 | 2,61291 | 2,61885 |
+| SLSQP | 2,59519 | 2,61695 | 2,62058 |
+
+- **ρ_c(T) no está convergido en malla.** El cuadrado sube 0,0132 y 0,0117 en cada
+  refinamiento (cociente 1,13); Adam, 0,0210 y 0,0059; SLSQP, 0,0218 y 0,0036. Con tres mallas
+  no se puede dar un orden ni un límite.
+- La ventaja sobre el cuadrado sí se mantiene: Adam +5,22 %, +5,51 %, +5,25 %; SLSQP +5,35 %,
+  +5,67 %, +5,32 %.
+- **La ventaja de SLSQP sobre Adam (0,13 % en 256) es menor que el efecto de la malla (1,0 %
+  entre 256 y 1024).** En 1024 los pulsos ya no tienen el máximo en T (lo adelantan 4,5e-4 y
+  6,6e-4) y el máximo en el tiempo de Adam (2,62333) supera al de SLSQP (2,62288).
+- JAX coincide con un script independiente en NumPy a 2,0e-11 en los seis valores de cuadrado
+  y Adam. El script no está en el repositorio.
+
+**Rampa lisa.** Familia de 3 parámetros, P(t) ∝ (t − t0)^p en [t0, t1]: la mejor (t0 = 0,
+t1 = 0,3007, p = 3,83) da ρ_c = 2,50537, +1,50 % sobre el mejor cuadrado exacto y −3,46 %
+respecto al punto de SLSQP. Limitaciones: Nelder-Mead con 100 evaluaciones por partida; la
+partida desde el cuadrado no había terminado (su mejor valor es de la evaluación 99); la
+familia es casi plana en p (entre 4,43 y 3,83 ρ_c cambia 9e-4).
+
+**Lo que sigue igual.** La fuente no es un modelo de láser (punto 1) y es de primer orden en
+el tiempo (punto 11); el gradiente no cumple el requisito de la base en el caso débil
+(punto 8); Rankine-Hugoniot sigue siendo solo una cota (punto 7).
