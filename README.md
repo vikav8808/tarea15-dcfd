@@ -3,7 +3,21 @@
 **Autora:** Viktoria Kvartyuk  
 **Asignatura:** Métodos Numéricos Avanzados, Máster en Ciencia y Tecnología Nuclear (UPM); trabajo «CFD con LLMs» (prof. Pedro Velarde)  
 **Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa). Como ampliación, optimiza la forma temporal de un pulso de calentamiento de energía fija para comprimir el centro del dominio.
-**Entrega:** `notebooks/tarea15_entrega.ipynb` (autocontenido y ejecutado), su copia de lectura `notebooks/tarea15_entrega.html` y el informe `report/informe_tarea15.tex` (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `results/`); etiqueta `entrega-v1`.
+**Entrega:** `notebooks/tarea15_entrega.ipynb` (autocontenido y ejecutado), su copia de lectura `notebooks/tarea15_entrega.html` y el informe `report/informe_tarea15.tex` con su PDF `report/informe_tarea15.pdf` (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `results/`); etiqueta `entrega-v1` de <https://github.com/vikav8808/tarea15-dcfd>.
+
+## Estructura
+
+| Carpeta | Contenido |
+|---|---|
+| `src/dcfd/` | El paquete: física y flujo HLLC (`euler.py`), solver (`solver.py`), gemelo en NumPy, Riemann exacto, casos, verificación del gradiente, ramas de HLLC, medida de coste, optimización, y la ampliación (`drive.py`, `shock.py`) |
+| `tests/` | 153 tests de `pytest` |
+| `notebooks/` | `tarea15.ipynb` (de trabajo), `tarea15_entrega.ipynb` (de entrega, autocontenido) y `tarea15_entrega.html` |
+| `results/` | Números (JSON, txt) y figuras (PNG) que generan `run_all.py` y sus partes |
+| `report/` | `informe_tarea15.tex` y su PDF (el informe) y `claude_log.md` (registro de errores y respuestas engañosas del asistente, y de las medidas) |
+| `tools/` | `build_notebook.py` (genera el notebook de entrega y su HTML) y `mutate_hllc.py` (pruebas de mutación del flujo HLLC) |
+| raíz | `run_all.py` (calcula y dibuja todo lo de `results/`), `CLAUDE.md` (convenios, decisiones y hoja de ruta), `requirements.txt`, `pyproject.toml` |
+
+## Instalación y uso
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt

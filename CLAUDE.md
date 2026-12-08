@@ -35,8 +35,9 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - `tests/`  pytest (153 tests, ~11 min: 117 de la base, 16 de `test_drive.py`, 4 de `test_shock.py` y 16 de
   `test_cierre.py`; `test_build_notebook.py` comprueba los numeros del notebook contra `results/`) · `run_all.py` regenera todas las figuras en
   `results/` (~57 min; grupos `validacion`, `gradiente`, `coste`, `optimizacion`; `--lista`)
-- `report/`  `claude_log.md` (registro de errores y medidas) e `informe_tarea15.tex`, el informe: es un entregable
-  (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `../results/`; su texto no se edita sin que lo pida la autora)
+- `report/`  `claude_log.md` (registro de errores y medidas) e `informe_tarea15.tex`, el informe, con su PDF
+  (`informe_tarea15.pdf`): es un entregable (se compila desde `report/` con dos pasadas de pdflatex; lee las
+  figuras de `../results/`; su texto no se edita sin que lo pida la autora; en este equipo no hay pdflatex)
 - `notebooks/tarea15.ipynb`  notebook de trabajo: importa `src/dcfd` (no copia codigo);
   `QUICK = True` (< 5 min) lee de `results/*.json` los numeros de la configuracion completa
 - `notebooks/tarea15_entrega.ipynb`  notebook de entrega, autocontenido (codigo de `dcfd` y
@@ -205,7 +206,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   de HLLC, tests de valor exacto y mutacion, tramo del checkpointing, L-BFGS, textos
 - [x] Ejecucion completa (2026-12-05): `pytest`, `run_all.py` entero, notebook con QUICK
   True y False, clon limpio, notebook de entrega autocontenido (`tools/build_notebook.py`)
-- [x] Cierre de la base (2026-12-05): etiqueta `base-v1.1` (commit `009484a` de `master`), carpeta `entrega/`
+- [x] Cierre de la base (2026-12-05): etiqueta `base-v1.1` (commit `009484a` de `master`)
 - [x] Pendientes de la base (2026-12-06, etiqueta `base-v1.2`): figuras del notebook (sin la
   linea del requisito en las derivadas direccionales; etiquetas en las barras de color del
   problema B), conclusion 1 (5,9e-8 a 4,4e-7), problema A con los errores medidos (8e-11
@@ -216,6 +217,9 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   `cost_malla` (seccion "Cierre de la ampliacion" de este fichero)
 - [x] Entrega (2026-12-08, commit `a4975b3`): seccion 7 del notebook (la ampliacion), correcciones de la
   revision, notebook de entrega regenerado
-- [x] Paso 6: informe (`report/informe_tarea15.tex`, 2026-12-08, commit `cdcd1a7`). PDF sin compilar en
-  este equipo: no hay pdflatex
+- [x] Paso 6: informe (`report/informe_tarea15.tex` y su PDF, 2026-12-08). El PDF lo compila la autora:
+  en este equipo no hay pdflatex
+- [x] Cierre de la entrega (2026-12-08, etiqueta `entrega-v1`): estructura de la hoja de tareas (`src/`,
+  `tests/`, `notebooks/`, `results/`, `report/`, `CLAUDE.md`), `results/pulso_*`, notebook de entrega y su
+  HTML en `notebooks/`
 - [ ] Presentacion de 10 min
