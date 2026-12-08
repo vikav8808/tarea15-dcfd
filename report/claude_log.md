@@ -1528,3 +1528,46 @@ instante cambia menos de 1e-4.
   en 2.5044 (acierto).
 - Prediccion 4: acierto (t1 = 0.3007, p = 3.83, t0 = 0, s_c = 1.029).
 - Prediccion 5: acierto (0 descartados).
+
+### Punto 4. Medido despues (`python run_all.py cost_malla`, 63 s, `results/cost_malla.json`)
+
+Lanzado a las 19:58 sin ningun otro calculo en marcha; `on_ac_power` verdadero en las
+nueve medidas (portatil enchufado). Un proceso por medida, mediana de 3 repeticiones.
+
+      n   forward (s)  grad (s)  ckpt (s)  grad/fwd  ckpt/fwd  grad/ckpt  mem. grad (MB)  mem. ckpt (MB)  us/celda/paso fwd, grad, ckpt
+     16   0.01076    0.10874  0.03998    10.11      3.72     2.72        363.6           178.4        0.328, 3.319, 1.220
+     32   0.02485    0.37255  0.17632    14.99      7.09     2.11        841.5           171.4        0.190, 2.842, 1.345
+     64   0.10101    1.08195  0.63620    10.71      6.30     1.70       2764.8           237.9        0.193, 2.064, 1.213
+   referencia de cost.json (64 x 64, 128 pasos): grad/fwd 11.24, ckpt/fwd 6.53
+
+    dispersion entre las 3 repeticiones, (max - min) / mediana: forward 0.5-1.9 %,
+    grad 8-14 %, grad_ckpt 0.6-1.8 %
+    memoria anadida de forward: 52, 54 y 58 MB
+
+- Veredicto sobre la hipotesis del encargo ("el cociente baja en mallas pequenas porque
+  el coste lo domina el trafico de memoria"): los datos NO la apoyan. Con el criterio
+  fijado antes: (i) falla, los cocientes no bajan de forma monotona (grad / forward
+  10.1, 15.0, 10.7; ckpt / forward 3.7, 7.1, 6.3: el mayor es el de 32 en los dos);
+  (ii) falla en 16: el forward por celda y paso cuesta 1.70 veces lo que en 64 (0.328
+  frente a 0.193 us), asi que la bajada de ckpt / forward en 16 puede venir del
+  denominador. La hipotesis queda sin establecer; no se da por buena.
+- Lo que si se ve, sin causa medida: el gradiente sin checkpointing por celda y paso SUBE
+  al reducir la malla (2.06, 2.84, 3.32 us) aunque su cinta baja de 2.5 GB a 157 MB; con
+  checkpointing es casi plano (1.21, 1.35, 1.22). grad / ckpt crece al reducir la malla
+  (1.70, 2.11, 2.72). Eso apunta a un coste por paso que no escala con el numero de
+  celdas (no medido cual), no a un coste proporcional a los bytes movidos.
+- Memoria anadida del gradiente: se ajusta a 200 MB + 0.626 MB * n^2 (los tres puntos:
+  360, 841 y 2765 frente a 364, 841 y 2765); la parte en n^2 son 20.0 MB por paso en
+  64 x 64, lo de siempre. No es proporcional a n^2 por ese fijo de ~200 MB.
+- Limites de la medida: una sola pasada (3 repeticiones dentro de cada proceso), tres
+  mallas, un solo numero de pasos. El 15.0 de la malla de 32 no se ha repetido.
+- Prediccion 1: acierto (10.71 y 6.30).
+- Prediccion 2: fallo en 32 (7.09, previsto 5-6.5: SUBE respecto a 64); acierto en 16
+  (3.72).
+- Prediccion 3: fallo por poco en el intervalo (10.11, previsto 6-10); acierto en que
+  grad / forward baja menos que ckpt / forward (en 16 casi no baja) y en grad / ckpt
+  >= 1.4. Pero mi lectura previa ("eso apunta a la memoria") no vale: falla el
+  criterio (ii) y el 32 va al reves.
+- Prediccion 4: acierto en 64 (2765 MB); fallo en 32 (841, previsto 600-800) y en 16
+  (364, previsto 150-250), y con checkpointing (171 y 178, previsto 60-150): no conte el
+  fijo de ~200 MB (120 MB con checkpointing).
