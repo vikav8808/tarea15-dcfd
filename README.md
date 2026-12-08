@@ -1,6 +1,6 @@
 # Tarea 15 — CFD diferenciable con JAX
 
-**Autora:** Viktoria Kvartyuk  
+**Autora:** Viktoria Kvartyuk Nyunina
 **Asignatura:** Métodos Numéricos Avanzados, Máster en Ciencia y Tecnología Nuclear (UPM); trabajo «CFD con LLMs» (prof. Pedro Velarde)  
 **Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa). Como ampliación, optimiza la forma temporal de un pulso de calentamiento de energía fija para comprimir el centro del dominio.
 **Entrega:** `notebooks/tarea15_entrega.ipynb` (autocontenido y ejecutado), su copia de lectura `notebooks/tarea15_entrega.html` y el informe `report/informe_tarea15.tex` con su PDF `report/informe_tarea15.pdf` (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `results/`); etiqueta `entrega-v1` de <https://github.com/vikav8808/tarea15-dcfd>.
