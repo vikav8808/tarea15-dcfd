@@ -3,7 +3,7 @@
 **Autora:** Viktoria Kvartyuk  
 **Asignatura:** Métodos Numéricos Avanzados, Máster en Ciencia y Tecnología Nuclear (UPM); trabajo «CFD con LLMs» (prof. Pedro Velarde)  
 **Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa). Como extensión («giro»), optimiza la forma temporal de un pulso de calentamiento de energía fija para comprimir el centro del dominio.
-**Entrega:** `entrega/tarea15_entrega.ipynb` (autocontenido y ejecutado) y su copia `entrega/tarea15_entrega.html`; etiqueta `giro-v2`.
+**Entrega:** `entrega/tarea15_entrega.ipynb` (autocontenido y ejecutado), su copia `entrega/tarea15_entrega.html` y el informe `report/informe_tarea15.tex` (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `results/`); etiqueta `giro-v3`.
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt

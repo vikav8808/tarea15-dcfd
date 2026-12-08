@@ -1633,3 +1633,21 @@ Errores y desajustes de esta sesion:
   sin texto alternativo (las de matplotlib).
 - pytest completo: `153 passed in 746.95s (0:12:26)`. Ninguna cota cambiada. No se ha
   tocado `results/` ni `src/dcfd`.
+
+## Cierre de la entrega con el informe (2026-12-08, sesion autonoma, etiqueta `giro-v3`)
+
+Prompt (resumen): quitar las lineas pendientes del notebook, compilar
+`report/informe_tarea15.tex` sin cambiar su texto, comparar sus numeros con `results/` y con
+el notebook, actualizar `CLAUDE.md` y `README.md`, regenerar la entrega y etiquetar `giro-v3`.
+
+- El notebook del arbol de trabajo no era el del ultimo commit: se habia guardado encima una
+  copia anterior (salidas del 6 de diciembre, "150 tests", sin los tres textos de la autora y
+  sin salidas en la seccion 7). Ninguna diferencia era texto nuevo. Se restauro el del commit
+  `f880041` y sobre el se hicieron los dos cambios pedidos. Como se detecto: `git status` y
+  una linea `COMPLETAR` que ya estaba sustituida.
+- `report/informe_tarea15.tex` no estaba en `report/`: se copio sin cambios desde
+  `~/Descargas/informe_tarea15.tex` (28237 bytes, 21:14).
+- No hay pdflatex (ni otro motor de LaTeX) en este equipo: el PDF NO se ha compilado y el
+  numero de paginas no se ha comprobado.
+- Numeros del informe: comparados uno a uno con `results/*.json` y con el notebook. Las
+  discrepancias estan en el informe final de la sesion; el `.tex` no se ha editado.

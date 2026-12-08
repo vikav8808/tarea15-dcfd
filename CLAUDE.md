@@ -36,7 +36,8 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   `test_cierre.py`; `test_build_notebook.py` comprueba los numeros del notebook contra `results/`) · `run_all.py` regenera todas las figuras en
   `results/` (~57 min; grupos `validacion`, `gradiente`, `coste`, `optimizacion`; `--lista`)
 - `report/`  `claude_log.md` y los resumenes del giro (`resumen_giro.md`, `limitaciones_giro.md`,
-  `reproducibilidad_giro.md`, `cierre_giro.md`). No hay informe LaTeX: el entregable es el notebook
+  `reproducibilidad_giro.md`, `cierre_giro.md`) e `informe_tarea15.tex`, el informe: es un entregable
+  (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `../results/`; su texto no se edita sin que lo pida la autora)
 - `entrega/`  copia del notebook de entrega ejecutado, su HTML y `LEEME.txt`
 - `notebooks/tarea15.ipynb`  notebook de trabajo: importa `src/dcfd` (no copia codigo);
   `QUICK = True` (< 5 min) lee de `results/*.json` los numeros de la configuracion completa
@@ -217,4 +218,6 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   `cost_malla` (seccion "Cierre del giro" de este fichero; `report/cierre_giro.md`)
 - [x] Entrega (2026-12-08, etiqueta `giro-v2`): seccion 7 del notebook (el giro), correcciones de la
   revision, notebook de entrega regenerado
+- [x] Paso 6: informe (`report/informe_tarea15.tex`, 2026-12-08, etiqueta `giro-v3`). PDF sin compilar en
+  este equipo: no hay pdflatex
 - [ ] Presentacion de 10 min
