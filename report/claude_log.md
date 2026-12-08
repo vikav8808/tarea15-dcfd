@@ -53,9 +53,9 @@ Tests a 2026-12-03: 104 (`pytest --collect-only`); a 2026-12-05: 111. Las cifras
 | 2026-12-05 | Fase 6.4: reejecutar el notebook y comparar sus salidas con las guardadas | En la fase 5 se cambiaron el codigo y los textos del notebook, pero se guardo sin reejecutar | Las salidas guardadas eran anteriores a los cambios: todavia imprimian "mejor error relativo" y "REQUISITO (< 1e-6): CUMPLIDO" a secas, justo lo que los textos nuevos decian que ya no se hacia, y la tabla del checkpointing era la del tramo antiguo | Comparando la salida de texto de cada celda con la guardada: cambian 10 de 23 | Notebook guardado ejecutado (202 s, sin errores) despues de actualizar los textos |
 | 2026-12-05 | Notebook, problema A: "`vmap` no acelera apenas (465 s las 8 juntas frente a 74 s una sola)" | Cifras del 2026-12-02 que no estaban guardadas en ningun fichero de `results/` | Ya no valen: en la ejecucion completa la parte `opt_params` entera (dos optimizaciones individuales y el lote de 8) tardo 455 s, menos que el lote solo segun el texto | Al cuadrar el tiempo por parte de `run_all.py` con las cifras del notebook | `opt_params.json` y `opt_multistart.json` guardan el tiempo; medido: 269 s el lote y 72 s una sola (2.1 veces menos que 8 seguidas). Texto del notebook corregido |
 | 2026-12-05 | Fase 6.5: numeros del notebook frente a la ejecucion completa | La celda de coste y la conclusion 3 daban la memoria con checkpointing como "crece como la raiz (exponente 0.47), de 131 a 894 MB" | Eran medidas del tramo antiguo. Con el tramo sqrt(nsteps / 157): 35-153 MB y exponente ajustado 0.37; hasta 256 pasos el tramo es de 1 paso y la memoria casi no crece, asi que en el intervalo medido no se ve el crecimiento como la raiz | `results/cost.json` regenerado | Textos del notebook con los numeros nuevos; la recta de referencia "raiz de n" de `cost.png` no se ha tocado |
-| 2026-12-08 | Sesion de cierre del giro, punto 1a: SLSQP en el caso debil, con la regla de escribir la prediccion antes de medir | Claude probo la funcion nueva `drive.maximize_on_simplex` lanzandola directamente sobre el caso debil de produccion | Esa prueba ES la medida del punto 1a, y se hizo sin prediccion escrita: el punto 1a no tiene prediccion previa valida | Al ir a escribir la prediccion del punto 1 con el resultado ya en pantalla | Anotado aqui y en la seccion del punto 1; las predicciones de 1b, 1c y 1d se escribieron antes de ejecutar nada del caso fuerte. No se reconstruye una prediccion de 1a despues |
-| 2026-12-08 | Cierre del giro: test minimo de SLSQP en el caso debil (malla reducida 64 x 4, E_tot = 1e-3) | Test que exigia mas del 99 % de la energia en el mejor intervalo suelto | La premisa del test era falsa en esa malla: los intervalos 9 y 10 casi empatan (0.9966) y el maximo es una mezcla 20 % / 80 % (rho_c - 1 = 3.25575e-3 frente a 3.25360e-3 del mejor intervalo solo). SLSQP estaba bien; el test, no | El test fallo (fraccion 0.80) y se comparo rho_c de la mezcla con el del intervalo solo | No se toco la cota (99 %): el test usa E_tot = 1e-5, donde el segundo intervalo queda en 0.937 y el problema es lineal. El motivo esta en el docstring |
-| 2026-12-08 | Cierre del giro, punto 1: figura de la historia de SLSQP | Linea de "iteraciones" uniendo las evaluaciones hechas en los puntos que scipy pasa al callback | Con scipy 1.18 el callback recibe el punto de prueba con el que empieza la busqueda lineal, no el aceptado: la linea bajaba a 2.47 y parecia que SLSQP aceptaba pasos peores. Ademas, la rama de corte por tiempo de `maximize_on_simplex` habria devuelto uno de esos puntos de prueba | Al mirar la figura: iteraciones con rho_c menor que la partida | La figura dibuja cada evaluacion y el mejor valor hasta ese momento; con corte se devuelve la mejor evaluacion admisible. El corte no llego a actuar: los numeros guardados no cambian. El campo `iterations` del JSON sigue siendo el del callback |
+| 2026-12-08 | Sesion de cierre de la ampliacion, punto 1a: SLSQP en el caso debil, con la regla de escribir la prediccion antes de medir | Claude probo la funcion nueva `drive.maximize_on_simplex` lanzandola directamente sobre el caso debil de produccion | Esa prueba ES la medida del punto 1a, y se hizo sin prediccion escrita: el punto 1a no tiene prediccion previa valida | Al ir a escribir la prediccion del punto 1 con el resultado ya en pantalla | Anotado aqui y en la seccion del punto 1; las predicciones de 1b, 1c y 1d se escribieron antes de ejecutar nada del caso fuerte. No se reconstruye una prediccion de 1a despues |
+| 2026-12-08 | Cierre de la ampliacion: test minimo de SLSQP en el caso debil (malla reducida 64 x 4, E_tot = 1e-3) | Test que exigia mas del 99 % de la energia en el mejor intervalo suelto | La premisa del test era falsa en esa malla: los intervalos 9 y 10 casi empatan (0.9966) y el maximo es una mezcla 20 % / 80 % (rho_c - 1 = 3.25575e-3 frente a 3.25360e-3 del mejor intervalo solo). SLSQP estaba bien; el test, no | El test fallo (fraccion 0.80) y se comparo rho_c de la mezcla con el del intervalo solo | No se toco la cota (99 %): el test usa E_tot = 1e-5, donde el segundo intervalo queda en 0.937 y el problema es lineal. El motivo esta en el docstring |
+| 2026-12-08 | Cierre de la ampliacion, punto 1: figura de la historia de SLSQP | Linea de "iteraciones" uniendo las evaluaciones hechas en los puntos que scipy pasa al callback | Con scipy 1.18 el callback recibe el punto de prueba con el que empieza la busqueda lineal, no el aceptado: la linea bajaba a 2.47 y parecia que SLSQP aceptaba pasos peores. Ademas, la rama de corte por tiempo de `maximize_on_simplex` habria devuelto uno de esos puntos de prueba | Al mirar la figura: iteraciones con rho_c menor que la partida | La figura dibuja cada evaluacion y el mejor valor hasta ese momento; con corte se devuelve la mejor evaluacion admisible. El corte no llego a actuar: los numeros guardados no cambian. El campo `iterations` del JSON sigue siendo el del callback |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -550,7 +550,7 @@ Errores, perdidas y numero de evaluaciones identicos a los del 2026-12-03.
   exponente 0.40.
 
 ### Clon limpio (fase 6.6, 2026-12-05)
-`git clone` del repositorio local (commit `ac068f5`, rama `giro-fusion`) en otra
+`git clone` del repositorio local (commit `ac068f5`) en otra
 carpeta, entorno virtual nuevo, sin `PYTHONPATH`, equipo enchufado.
 
 - `pip install -r requirements.txt`: sin errores, 27 s; 272 paquetes instalados
@@ -575,7 +575,7 @@ requirements.txt` (sin errores, 272 paquetes, Python 3.14.4) y `pytest`:
 no se repitio en este clon (se hizo en el clon local, mismo contenido). Esta
 nota es posterior a la etiqueta `base-v1`.
 
-## Giro: pulso de calentamiento que comprime el centro (rama `giro-pulso`, desde 2026-12-05)
+## Ampliacion: pulso de calentamiento que comprime el centro (desde 2026-12-05)
 
 Cuasi-1D sobre el solver 2D (256 x 4, gamma = 5/3, periodico, van Albada, split), con una
 fuente de calentamiento P(t) g(x) centrada en x = 0 y 24 incognitas (`src/dcfd/drive.py`).
@@ -645,10 +645,10 @@ Medido (G1.1, malla reducida 64 x 4, 160 pasos, theta aleatorio; `tests/test_dri
   cuadrado; se acerca a el por debajo.
 
 Medido (calibracion): E_tot = 1.1814e-3 da el 1 % exacto (prediccion 1.1e-3 a 1.3e-3:
-cumplida); se congela `GIRO_E_WEAK = 1.2e-3` (sobrepresion maxima 1.016 %). La
+cumplida); se congela `PULSO_E_WEAK = 1.2e-3` (sobrepresion maxima 1.016 %). La
 sobrepresion maxima es la misma con la energia en cualquiera de los 24 intervalos.
 
-Medido (G1.2, `python run_all.py giro_grad`, `results/giro_grad.json`; 640 pasos, perdida
+Medido (G1.2, `python run_all.py pulso_grad`, `results/pulso_grad.json`; 640 pasos, perdida
 normalizada, gradiente completo de las 24 incognitas, con checkpointing):
 
 | h | error, theta uniforme | error, theta aleatorio | error que explica el ruido |
@@ -692,8 +692,8 @@ normalizada, gradiente completo de las 24 incognitas, con checkpointing):
   de energia en los dos intervalos mayores pasa del 99 %; el reparto acaba casi entero en
   UN intervalo (el 9 o el 10).
 
-Medido (G1.3, `python run_all.py giro_debil`, 968 s, de ellos Adam 840 s;
-`results/giro_debil.json`, figura `results/giro_debil.png`):
+Medido (G1.3, `python run_all.py pulso_debil`, 968 s, de ellos Adam 840 s;
+`results/pulso_debil.json`, figura `results/pulso_debil.png`):
 
 | Camino | Resultado |
 |---|---|
@@ -753,7 +753,7 @@ Medido (G1.3, `python run_all.py giro_debil`, 968 s, de ellos Adam 840 s;
    Con tres energias solo se podra decir "compatible con". Si no sale una recta, queda
    como causa no medida.
 
-Medido (`python run_all.py giro_medidas`, 52 s, `results/giro_medidas.json`):
+Medido (`python run_all.py pulso_medidas`, 52 s, `results/pulso_medidas.json`):
 
 1. Modo inverso frente a modo directo (sin h), caso debil: diferencia relativa en norma
    3.1e-15 (theta uniforme) y 4.9e-15 (theta aleatorio); peor componente 3.3e-15 y
@@ -798,7 +798,7 @@ intervalo), tope |u| + 1.125 c <= 7.75.
 - El choque del ultimo intervalo NO llega al centro antes de T (necesitaria Mach medio
   > 1.94 para recorrer 0.5 en 0.2): no se alarga la ventana.
 
-Medido (G2.1, `python run_all.py giro_barrido`, 975 s, `results/giro_barrido.json`; N = 2480,
+Medido (G2.1, `python run_all.py pulso_barrido`, 975 s, `results/pulso_barrido.json`; N = 2480,
 mejor pulso cuadrado buscado para cada E_tot entre todos los pares (inicio, duracion)):
 
 | Ventana | E_tot | mejor cuadrado (inicio, duracion) | rho_c(T) | s_c | Mach al llegar | llegada | CFL max. de todos los cuadrados | rho min. | llega el ultimo intervalo | admisible |
@@ -822,7 +822,7 @@ mejor pulso cuadrado buscado para cada E_tot entre todos los pares (inicio, dura
   el caso fuerte, ventana T_p = 0.45 con K = 36 (mismo Dt_k = 0.0125, 62 pasos por
   intervalo). Con esa ventana: E_tot = 0.8 (CFL maximo 0.375); 0.9 ya no cumple (0.435).
   El barrido va de 0.1 en 0.1 alrededor del limite: no se ha afinado mas.
-- Criterio usado para "admisible", distinto de la letra del encargo: CFL <= 0.4 y sin
+- Criterio usado para "admisible", distinto de la letra de las instrucciones: CFL <= 0.4 y sin
   valores no fisicos en TODOS los pulsos cuadrados (666), no solo en los de un intervalo.
   Motivo medido: el caso mas desfavorable para el CFL no es un solo intervalo (0.227 con
   E_tot = 0.8) sino el pulso que ocupa toda la ventana (0.375), que sigue calentando una
@@ -851,7 +851,7 @@ Predicciones de G2.1:
   sueltas en 8 hilos (8 simulaciones en 1.6 s frente a 8.6 s en serie; resultados
   identicos bit a bit en rho_c).
 
-Medido (G2.2, `python run_all.py giro_grad_fuerte`, 346 s, `results/giro_grad.json`, bloque
+Medido (G2.2, `python run_all.py pulso_grad_fuerte`, 346 s, `results/pulso_grad.json`, bloque
 `fuerte`; E_tot = 0.8, T_p = 0.45, K = 36, 2480 pasos; gradiente completo de las 36
 incognitas, con checkpointing):
 
@@ -884,7 +884,7 @@ incognitas, con checkpointing):
   1125 s por partida. Con 7.3 s por gradiente, ~1.1 evaluaciones por iteracion y 0.8 s de
   la simulacion de control de cada iteracion (~9 s por iteracion): 110 iteraciones por
   partida, fijadas ahora. Si una partida agota su parte del presupuesto, se corta.
-- Plan B (decidido en la revision): si la busqueda lineal pasa de 5 evaluaciones por
+- Criterio de parada alternativo (decidido en la revision): si la busqueda lineal pasa de 5 evaluaciones por
   iteracion de media o la perdida no baja en 10 iteraciones, Adam (paso 0.05) desde el
   mejor cuadrado y desde uniforme con el presupuesto que quede.
 - Prediccion, forma: SI, rampa creciente. Potencia nula al principio, un tramo activo
@@ -898,31 +898,31 @@ incognitas, con checkpointing):
   rho_c, pero NO en el mismo pulso (diferencias de fraccion > 0.01): 110 iteraciones no
   bastan para converger. La aleatoria, peor o igual.
 - Prediccion, metodo: menos de 2 evaluaciones por iteracion de media; no hace falta el
-  plan B. CFL maximo del optimo < 0.4.
+  criterio de parada alternativo. CFL maximo del optimo < 0.4.
 
-Medido (G2.3, `python run_all.py giro_fuerte`, 4518 s; `results/giro_fuerte.json`, figura
-`results/giro_fuerte.png`). Presupuesto de 75 min agotado; las dos ejecuciones de Adam
+Medido (G2.3, `python run_all.py pulso_fuerte`, 4518 s; `results/pulso_fuerte.json`, figura
+`results/pulso_fuerte.png`). Presupuesto de 75 min agotado; las dos ejecuciones de Adam
 NO han convergido.
 
 | Ejecucion | Iteraciones | Evaluaciones | Tiempo | rho_c(T) | s_c | CFL max. | rho min. | norma del gradiente al final |
 |---|---|---|---|---|---|---|---|---|
 | Mejor cuadrado del barrido (referencia) | - | - | - | 2.4683 | 1.0720 | 0.232 | 0.192 | - |
 | L-BFGS desde el mejor cuadrado | 70 | 132 | 1019 s | 2.5356 | 1.0423 | 0.236 | 0.190 | 4.3e-10 |
-| Plan B: Adam desde el mejor cuadrado | 211 | 211 | 1730 s | 2.5919 | 1.0093 | 0.295 | 0.115 | 1.3e-2 |
-| Plan B: Adam desde uniforme | 207 | 207 | 1699 s | 2.4712 | 1.0429 | 0.230 (0.375 en la partida) | 0.051 en la partida | 1.4e-2 |
+| Criterio de parada alternativo: Adam desde el mejor cuadrado | 211 | 211 | 1730 s | 2.5919 | 1.0093 | 0.295 | 0.115 | 1.3e-2 |
+| Criterio de parada alternativo: Adam desde uniforme | 207 | 207 | 1699 s | 2.4712 | 1.0429 | 0.230 (0.375 en la partida) | 0.051 en la partida | 1.4e-2 |
 
 (Norma del gradiente en las partidas: 0.099 en el mejor cuadrado y 0.313 en uniforme.)
 
-- Plan B activado en la primera partida. L-BFGS cumplio la condicion "la perdida no baja
+- Criterio de parada alternativo activado en la primera partida. L-BFGS cumplio la condicion "la perdida no baja
   en 10 iteraciones" en la iteracion 70. Medido despues: no era un atasco de la busqueda
   lineal (1.89 evaluaciones por iteracion de media, maximo 20 en una) sino CONVERGENCIA a
   un punto estacionario: la norma del gradiente alli es 4.3e-10 (0.099 en la partida) y
   rho_c no cambia desde la iteracion 60. Ese punto tiene la energia en tres intervalos
   (57 % en el 20, 12 % en el 23, 31 % en el 24) y el resto con fraccion ~0: con softmax,
-  un intervalo apagado tiene gradiente nulo. La condicion del plan B, tal como se fijo,
+  un intervalo apagado tiene gradiente nulo. La condicion del criterio de parada alternativo, tal como se fijo,
   no distingue convergencia de atasco; se aplico tal cual.
 - Consecuencia: las partidas "rampa" y "aleatoria" NO se han ejecutado (ni con L-BFGS ni
-  con Adam): el plan B las sustituyo por Adam desde el mejor cuadrado y desde uniforme.
+  con Adam): el criterio de parada alternativo las sustituyo por Adam desde el mejor cuadrado y desde uniforme.
 - Mejor resultado: Adam desde el mejor cuadrado. rho_c = 2.5919 frente a 2.4683 del mejor
   cuadrado (+5.0 %) y s_c = 1.0093 frente a 1.0720. Criterio de exito fijado de antemano
   (mas densidad y menos entropia central que el mejor cuadrado con la misma energia):
@@ -961,14 +961,14 @@ Predicciones de G2.3:
 - "Criterio de exito: se cumple": cumplida.
 - "Las partidas acaban a menos de un 2 % entre si pero no en el mismo pulso": la primera
   mitad FALLADA (4.8 %), la segunda cumplida; solo hay dos partidas distintas.
-- "Menos de 2 evaluaciones por iteracion; no hace falta el plan B": la primera mitad
+- "Menos de 2 evaluaciones por iteracion; no hace falta el criterio de parada alternativo": la primera mitad
   cumplida (1.89), la segunda FALLADA.
 - "CFL maximo del optimo < 0.4": cumplida (0.295).
 - Error de Claude en la figura: la primera version rotulaba el mejor resultado como
   "L-BFGS" y el panel de la historia como "cuatro partidas"; es Adam y son tres
   ejecuciones. Detectado al mirar la figura; corregido antes del commit.
 
-## Giro, sesion autonoma (2026-12-05, desde las 16:20)
+## Ampliacion, sesion autonoma (2026-12-05, desde las 16:20)
 
 ### Punto 1. Condiciones de optimo en el simplex (prediccion, antes de medir)
 En el simplex (sum s_k = 1, s_k >= 0), un maximo local de rho_c exige la misma derivada
@@ -985,7 +985,7 @@ activos (s_k > 1e-3) ponderada por s_k.
 - En los dos puntos de Adam (no convergidos): diferencia entre activos del orden del 10 %
   de lambda y tambien algun apagado por encima de lambda.
 
-Medido (punto 1, `python run_all.py giro_simplex`, 36 s, `results/giro_simplex.json`):
+Medido (punto 1, `python run_all.py pulso_simplex`, 36 s, `results/pulso_simplex.json`):
 
 | Punto final | Intervalos activos (s_k > 1e-3) | lambda | Mayor exceso de un apagado sobre lambda | Apagados por encima de lambda | Mayor - menor derivada entre activos |
 |---|---|---|---|---|---|
@@ -1024,8 +1024,8 @@ Adam (paso 0.05) desde la rampa (fraccion proporcional a k, k = 1..36), 211 iter
   zona ya vaciada): entre 0.35 y 0.45. Puede pasar de 0.4 y saltar el aviso: la rampa no
   estaba entre los 666 cuadrados con los que se eligio E_tot.
 
-Medido (punto 2, `python run_all.py giro_rampa`, 1741 s; `results/giro_fuerte_rampa.json`,
-figura nueva `results/giro_fuerte_rampa.png`; `giro_fuerte.json` y `giro_fuerte.png` no se
+Medido (punto 2, `python run_all.py pulso_rampa`, 1741 s; `results/pulso_fuerte_rampa.json`,
+figura nueva `results/pulso_fuerte_rampa.png`; `pulso_fuerte.json` y `pulso_fuerte.png` no se
 tocan). Adam, paso 0.05, 211 iteraciones (1716 s), sin alargar. Tabla de G2 completa:
 
 | Ejecucion | Iteraciones | rho_c(T) | s_c | CFL max. final | CFL max. en el camino |
@@ -1063,16 +1063,16 @@ portatil enchufado, lanzado a las 17:01:49):
 
 Acierto en el numero y en que pasan; el tiempo, 22 s menos que la suma prevista.
 
-Error de Claude al escribir el README: la primera redaccion decia que el grupo `giro`
+Error de Claude al escribir el README: la primera redaccion decia que el grupo `pulso`
 no entra en `python run_all.py` sin argumentos. Es falso: sin argumentos se ejecutan
-todas las partes de `PARTS`, incluidas las del giro. Detectado al leer el `main` de
+todas las partes de `PARTS`, incluidas las de la ampliacion. Detectado al leer el `main` de
 `run_all.py` antes del commit; corregido en el README (no se ha cambiado el codigo).
 
-Limitaciones del giro, cada una con su medida: `report/limitaciones_giro.md`.
+Limitaciones de la ampliacion, cada una con su medida: `report/limitaciones_giro.md`.
 
 ### Punto 4 (2026-12-05): refinamiento del desplazamiento de G1. Prediccion ANTES de medir
 
-Medida: el mismo pulso de `giro_medidas` (toda la energia en el intervalo 10, E_tot / 100
+Medida: el mismo pulso de `pulso_medidas` (toda la energia en el intervalo 10, E_tot / 100
 = 1.2e-5, T = 0.625), con nx = 128, 256 y 512 y el mismo CFL (400, 800 y 1600 pasos;
 8, 16 y 32 pasos por intervalo); instante del maximo de rho_c y desplazamiento
 0.5 / c0 - (t_max - t_emision). A esta amplitud la parte de amplitud finita es
@@ -1091,7 +1091,7 @@ Duda escrita antes de medir: el signo. Sumar la fuente al final del paso retrasa
 emision dt / 2 y daria desplazamiento negativo, y lo medido es positivo; por eso la
 prediccion del factor 2 es debil.
 
-Medido despues (`python run_all.py giro_refino`, 8 s, `results/giro_refino.json`):
+Medido despues (`python run_all.py pulso_refino`, 8 s, `results/pulso_refino.json`):
 
          nx   pasos  celdas   CFL     t_max     desplaz.   en pasos   rho_c max - 1
         128    400     6   0.2905  0.503132  +2.917e-03  +1.867   5.4322e-05
@@ -1100,7 +1100,7 @@ Medido despues (`python run_all.py giro_refino`, 8 s, `results/giro_refino.json`
        cocientes del desplazamiento: 128/256 = 3.145, 256/512 = 5.456
        Richardson con las tres mallas: orden 1.39, limite -2.96e-04 (extrapolacion, sin residuo)
 
-- La fila de nx = 256 repite la de `giro_medidas` (+9.27e-4).
+- La fila de nx = 256 repite la de `pulso_medidas` (+9.27e-4).
 - Acierto: el desplazamiento cambia al refinar y baja (17 veces entre 128 y 512). Segun
   el criterio fijado antes, es error del esquema, no de la geometria ni de la estimacion.
 - Acierto a medias: el factor 128/256 (3.1) cae en el intervalo previsto; el 256/512
@@ -1115,73 +1115,73 @@ Medido despues (`python run_all.py giro_refino`, 8 s, `results/giro_refino.json`
 - Primera ejecucion: la columna "celdas" salia 0 (contaba la suma de los pesos
   normalizados, no las celdas). Corregido antes del commit; los demas numeros no cambian.
 
-### Punto 5 (2026-12-05): repeticion completa del grupo giro (`--sufijo=_rerun`)
+### Punto 5 (2026-12-05): repeticion completa del grupo pulso (`--sufijo=_rerun`)
 
 Error de proceso de Claude: la prediccion NO se escribio en este log antes de lanzar la
 repeticion. Lo unico escrito antes (commits `8e19563` y `07e3890`, README y
-`limitaciones_giro.md`) era que `giro_fuerte` se corta con el reloj y que repetirlo puede
+`limitaciones_giro.md`) era que `pulso_fuerte` se corta con el reloj y que repetirlo puede
 dar otro numero de iteraciones de Adam. Lo que sigue se redacto despues de ver el
 resultado y no cuenta como prediccion: mismos numeros en lo que no depende del reloj y
 tiempos dentro de un 10 %. (La primera redaccion de esta entrada, en el commit
 `36d5681`, la presentaba como prediccion previa; corregido aqui.)
 
 Lanzado a las 17:15 con `systemd-inhibit --what=sleep:idle nohup`, portatil enchufado al
-empezar y al acabar. `python run_all.py giro --sufijo=_rerun`, salida `exit=0`:
+empezar y al acabar. `python run_all.py pulso --sufijo=_rerun`, salida `exit=0`:
 
     parte              original   repeticion
-    giro_grad             576 s      509 s
-    giro_medidas           52 s       48 s
-    giro_debil            968 s      973 s
-    giro_barrido          975 s      970 s
-    giro_grad_fuerte      346 s      348 s
-    giro_fuerte          4518 s     4521 s
-    giro_simplex           36 s       34 s
-    giro_rampa           1741 s     1742 s
-    giro_refino             8 s        8 s
+    pulso_grad             576 s      509 s
+    pulso_medidas           52 s       48 s
+    pulso_debil            968 s      973 s
+    pulso_barrido          975 s      970 s
+    pulso_grad_fuerte      346 s      348 s
+    pulso_fuerte          4518 s     4521 s
+    pulso_simplex           36 s       34 s
+    pulso_rampa           1741 s     1742 s
+    pulso_refino             8 s        8 s
     total                9220 s     9152 s   (el original es la suma de ejecuciones sueltas)
 
 Comparacion hoja a hoja de los JSON (original frente a `_rerun`):
 
-- `giro_medidas`, `giro_debil`, `giro_barrido`, `giro_refino`: identicos bit a bit
+- `pulso_medidas`, `pulso_debil`, `pulso_barrido`, `pulso_refino`: identicos bit a bit
   (salvo los campos de tiempo).
-- `giro_grad`: identicos salvo los tiempos. Gradiente / simulacion: 8.36 -> 8.53 (debil),
+- `pulso_grad`: identicos salvo los tiempos. Gradiente / simulacion: 8.36 -> 8.53 (debil),
   9.45 -> 9.18 (fuerte). La comparacion de tiempos del caso debil con y sin
   checkpointing cambia de signo: original 1.89 s (con) frente a 2.29 s (sin);
   repeticion 2.29 s (con) frente a 2.09 s (sin). "Con checkpointing es mas rapido en el
   caso debil" NO es reproducible con una sola medida de cada; queda como no establecido.
-- `giro_fuerte`: L-BFGS identico (70 iteraciones, 132 evaluaciones, todo el historial bit
+- `pulso_fuerte`: L-BFGS identico (70 iteraciones, 132 evaluaciones, todo el historial bit
   a bit). Adam desde uniforme identico (207 iteraciones). Adam desde el mejor cuadrado:
   210 iteraciones en vez de 211; las 210 comunes, identicas bit a bit. Punto final:
   rho_c 2.591808 frente a 2.591941 (-5.1e-5 relativo), s_c 1.00956 frente a 1.00933,
   CFL 0.29482 frente a 0.29485, fracciones distintas hasta en 1.9e-3; ganancia sobre el
   mejor cuadrado +5.002 % frente a +5.008 %; criterio de exito, igual (se cumple).
   Mach del frente 1.117 frente a 1.113.
-- `giro_simplex`: puntos de L-BFGS y de Adam-uniforme identicos. Punto de Adam-cuadrado
+- `pulso_simplex`: puntos de L-BFGS y de Adam-uniforme identicos. Punto de Adam-cuadrado
   (una iteracion antes): la dispersion de las derivadas entre intervalos activos es
   12.7 % en vez de 7.2 %; ningun apagado por encima de los activos en los dos.
-- `giro_fuerte_rampa`: identico (211 iteraciones); solo cambian las dos hojas que comparan
+- `pulso_fuerte_rampa`: identico (211 iteraciones); solo cambian las dos hojas que comparan
   con el punto de Adam-cuadrado.
 
 Lo escrito antes (otro numero de iteraciones de Adam) se cumplio en una de las tres
-ejecuciones de Adam con reloj. `giro_grad` tardo un 12 % menos. Dato nuevo: la dispersion del punto de Adam-cuadrado
+ejecuciones de Adam con reloj. `pulso_grad` tardo un 12 % menos. Dato nuevo: la dispersion del punto de Adam-cuadrado
 pasa de 7 % a 13 % con una sola iteracion de diferencia, es decir, ese numero oscila de
 una iteracion a otra y no mide lo cerca que esta del optimo.
 
 ### Cierre de la sesion autonoma (2026-12-05)
 
-pytest repetido sobre el codigo final (commit `36d5681`, despues de anadir `giro_refino`):
+pytest repetido sobre el codigo final (commit `36d5681`, despues de anadir `pulso_refino`):
 
     131 passed in 659.56s (0:10:59)
 
 Resumen de la sesion: `report/resumen_giro.md`.
 
-## Giro: decisiones tras el resumen (2026-12-06)
+## Ampliacion: decisiones tras el resumen (2026-12-06)
 
-Decisiones del encargo de hoy: (1) el caso fuerte se presenta como mejor pulso
+Decisiones de las instrucciones de hoy: (1) el caso fuerte se presenta como mejor pulso
 encontrado, cota inferior del optimo, sin mas iteraciones; (2) la parametrizacion softmax
 se queda, como limitacion documentada; (3) el caso debil se mantiene en la malla de 256;
-(4) al notebook ira solo `giro_fuerte.png`, la rampa como fila de la tabla; (5)
-`run_all.py` sin argumentos calcula la base y redibuja el giro; (6) los `*_rerun` se
+(4) al notebook ira solo `pulso_fuerte.png`, la rampa como fila de la tabla; (5)
+`run_all.py` sin argumentos calcula la base y redibuja la ampliacion; (6) los `*_rerun` se
 resumen en `report/reproducibilidad_giro.md` y se retiran; (7) Adam con numero de
 iteraciones fijo (211), sin repetir las ejecuciones hechas.
 
@@ -1189,7 +1189,7 @@ iteraciones fijo (211), sin repetir las ejecuciones hechas.
 
 Medida: toda la energia (E_tot = 1.2e-3) en un intervalo cada vez, nx = 512, 1280 pasos
 (mismo CFL que 256 con 640), T = 0.5; G_k = rho_c(T) - 1.
-- Prediccion del encargo: argmax en el intervalo 10, porque con b -> 0 la parte de
+- Prediccion de las instrucciones: argmax en el intervalo 10, porque con b -> 0 la parte de
   amplitud (a E_tot ~ 8e-4) deja el pico en ~0.1135, dentro del intervalo 10 (que empieza
   en 0.1125).
 - Anadido de Claude: el segundo sigue siendo el 9 y el cociente G_10 / G_9 baja respecto a
@@ -1201,12 +1201,12 @@ Medida: toda la energia (E_tot = 1.2e-3) en un intervalo cada vez, nx = 512, 128
 Medida: L-BFGS (misma configuracion que G2.3) desde el punto final de L-BFGS mezclado con
 un 1 % de energia uniforme: s = 0.99 s_LBFGS + 0.01 / 36. Limite 20 min: presupuesto de
 900 s de optimizacion, 110 iteraciones como maximo, mismos criterios de parada.
-- Prediccion del encargo: vuelve a subir por encima de 2.5356.
+- Prediccion de las instrucciones: vuelve a subir por encima de 2.5356.
 - Anadido de Claude: la mezcla por si sola (iteracion 0) deja rho_c a menos de 0.01 de
   2.5356 (por encima o por debajo); en 900 s acaba entre 2.55 y 2.60, sin llegar a un
   optimo del simplex, y puede volver a pararse en otro punto con intervalos apagados.
 
-Medido, decision 3 (`python run_all.py giro_debil_512`, 8 s, `results/giro_debil_512.json`):
+Medido, decision 3 (`python run_all.py pulso_debil_512`, 8 s, `results/pulso_debil_512.json`):
 
        nx256: 640 pasos; argmax de G_k en el intervalo 10, segundo el 9; G_10 / G_9 = 1.0352; maximo de la parabola por los tres G_k de alrededor en t = 0.1145
        nx512: 1280 pasos; argmax de G_k en el intervalo 10, segundo el 9; G_10 / G_9 = 1.0331; maximo de la parabola por los tres G_k de alrededor en t = 0.1142
@@ -1214,14 +1214,14 @@ Medido, decision 3 (`python run_all.py giro_debil_512`, 8 s, `results/giro_debil
        intervalos 8 a 12, nx = 512: ['4.2809e-03', '5.5970e-03', '5.7821e-03', '4.6443e-03', '2.8603e-03']
        diferencia maxima entre mallas, relativa al mayor G_k: 1.90e-02; CFL maximo en 512: 0.2922
 
-- Prediccion del encargo (argmax en el 10): cumplida. El intervalo optimo del caso debil
+- Prediccion de las instrucciones (argmax en el 10): cumplida. El intervalo optimo del caso debil
   NO cambia al refinar: la eleccion del 10 frente al 9 en la malla de 256 no la decide el
   error del esquema.
 - Anadido de Claude: el segundo es el 9 (acierto); el cociente G_10 / G_9 = 1.0331 queda
   fuera del intervalo previsto (1.005 a 1.03), por poco: casi no baja (1.0352 -> 1.0331).
 - Lo que no encaja con el argumento de la prediccion: el pico interpolado apenas se mueve
   (0.1145 -> 0.1142, 3e-4), cuando el desplazamiento del maximo de rho_c medido en
-  `giro_refino` baja 7.6e-4 de 256 a 512. No se ha medido por que; la parabola por tres
+  `pulso_refino` baja 7.6e-4 de 256 a 512. No se ha medido por que; la parabola por tres
   medias de intervalo de 0.0125 es una interpolacion gruesa y no vale como medida del
   instante optimo. Queda sin causa: la ventaja del intervalo 10 sobre el 9 (3.3 %) no esta
   explicada por la estimacion a mano mas la amplitud finita.
@@ -1232,10 +1232,10 @@ que "en la malla de 256 el intervalo optimo del caso debil (el 10 frente al 9) l
 un error numerico de 1,2 pasos". Era una inferencia sin medida y la medida de hoy la
 desmiente: con nx = 512 el maximo sigue en el 10 con casi el mismo cociente. Retirada.
 
-Medido, decision 2 (`python run_all.py giro_reinicio`, 944 s en total, lanzado con
-systemd-inhibit y nohup, portatil enchufado; `results/giro_reinicio.json`):
+Medido, decision 2 (`python run_all.py pulso_reinicio`, 944 s en total, lanzado con
+systemd-inhibit y nohup, portatil enchufado; `results/pulso_reinicio.json`):
 
-       L-BFGS reiniciado: 41 iteraciones, 116 evaluaciones, 882 s, parada: plan B: la perdida no baja en 10 iteraciones; rho_c antes de mezclar 2.5356, con la mezcla 2.5288, final 1.9541; s_c 1.0190; CFL maximo final 0.272, en el camino 0.272; rho minima en el camino 0.1265
+       L-BFGS reiniciado: 41 iteraciones, 116 evaluaciones, 882 s, parada: criterio de parada alternativo: la perdida no baja en 10 iteraciones; rho_c antes de mezclar 2.5356, con la mezcla 2.5288, final 1.9541; s_c 1.0190; CFL maximo final 0.272, en el camino 0.272; rho minima en el camino 0.1265
        simplex: activos [9, 10, 20, 23, 24]; apagados por encima de lambda: [13, 14, 15, 16, 17, 18, 19, 21, 22] (mayor exceso +74.9% en el 16); dispersion entre activos 1.2e+00 de lambda; optimo del simplex: False
 
     rho_c por iteracion: 2.5288 (mezcla), 2.5346 (it. 9), 2.5356 (it. 15) ... 2.5356 (it. 39),
@@ -1243,7 +1243,7 @@ systemd-inhibit y nohup, portatil enchufado; `results/giro_reinicio.json`):
     evaluaciones de la busqueda lineal: 1-3 hasta la it. 22; 14 (it. 23), 8 (it. 27),
     13 (it. 34), 19 (it. 40), 20 (it. 41, el maximo)
 
-- Prediccion del encargo (vuelve a subir por encima de 2.5356): cumplida solo en una
+- Prediccion de las instrucciones (vuelve a subir por encima de 2.5356): cumplida solo en una
   iteracion. Durante 39 iteraciones L-BFGS vuelve al mismo valor (2.53558918 frente a
   2.53558916) y se queda; en la iteracion 40 sube a 2.5432; en la 41 la busqueda lineal
   agota sus 20 evaluaciones y deja 1.9541, y el criterio de parada corta. El punto final
@@ -1251,7 +1251,7 @@ systemd-inhibit y nohup, portatil enchufado; `results/giro_reinicio.json`):
 - Anadido de Claude: la mezcla deja rho_c a menos de 0.01 (acierto: -0.0068); "acaba entre
   2.55 y 2.60" (fallo: maximo 2.5432, final 1.9541); "sin llegar a un optimo del simplex"
   (acierto, pero por un fallo de la busqueda lineal, no previsto).
-- Defecto de la medida: `_giro_optimize` guarda el ultimo punto, no el mejor, y no guarda
+- Defecto de la medida: `_pulso_optimize` guarda el ultimo punto, no el mejor, y no guarda
   el reparto de cada iteracion; las condiciones del simplex del JSON son las del punto de
   1.9541 y no dicen nada del de 2.5432. No se repite: el limite eran 20 minutos.
 - Causa del fallo de la busqueda lineal: no medida.
@@ -1283,19 +1283,19 @@ Comprobaciones (portatil enchufado, lanzadas con systemd-inhibit y nohup):
 - pytest de la base: `111 passed in 582.66s (0:09:42)`. Despues del segundo retoque del
   notebook (solo texto) se repitio `tests/test_build_notebook.py`, no la bateria entera.
 
-## Union de la base y el giro (2026-12-06, etiqueta `giro-v1`)
+## Union de la base y la ampliacion (2026-12-06, commit `c6a0a97`)
 
-- `master` (`base-v1.2`) unido en `giro-pulso`: conflictos en `CLAUDE.md` (hoja de ruta),
+- `master` (`base-v1.2`) unido en la rama de la ampliacion: conflictos en `CLAUDE.md` (hoja de ruta),
   `README.md` (lineas de pytest y de `run_all.py`) y este log (dos anadidos al final);
   resueltos conservando los dos lados. `run_all.py` se unio sin conflicto.
 - pytest completo despues de la union: `131 passed in 656.15s (0:10:56)`.
-- No se ha repetido ningun calculo del giro despues de la union. Lo unico de la base que
-  toca al giro es `run_all.py` (parte `sod`), que no interviene en sus resultados.
+- No se ha repetido ningun calculo de la ampliacion despues de la union. Lo unico de la base que
+  toca a la ampliacion es `run_all.py` (parte `sod`), que no interviene en sus resultados.
 
-## Cierre del giro, sesion autonoma (2026-12-08, desde las 19:15, rama `giro-cierre`)
+## Cierre de la ampliacion, sesion autonoma (2026-12-08, desde las 19:15)
 
-Rama `giro-cierre` creada desde la etiqueta `giro-v1` (`c6a0a97`). Partes nuevas en el
-grupo `cierre` de `run_all.py`, que no se ejecuta por defecto ni con el grupo `giro`.
+Rama de trabajo creada desde el commit `c6a0a97`. Partes nuevas en el
+grupo `cierre` de `run_all.py`, que no se ejecuta por defecto ni con el grupo `pulso`.
 Funciones anadidas al final de `src/dcfd/drive.py` (nada modificado): `interval_power`,
 `simulate_history_of_power`, `ramp_fractions`, `maximize_on_simplex`.
 
@@ -1304,13 +1304,13 @@ Funciones anadidas al final de `src/dcfd/drive.py` (nada modificado): `interval_
 Error de proceso de Claude en 1a: la prueba del caso debil se lanzo ANTES de escribir
 ninguna prediccion (era la primera prueba de `maximize_on_simplex` y coincide con la
 medida que pide 1a). Resultado de esa prueba (script suelto, luego repetido dentro de
-`giro_slsqp`): desde el reparto uniforme, 4 iteraciones y 4 evaluaciones, estado 0
+`pulso_slsqp`): desde el reparto uniforme, 4 iteraciones y 4 evaluaciones, estado 0
 ("Optimization terminated successfully"), fraccion del intervalo 10 igual a 1 (las demas,
-0 exacto), rho_c - 1 = 5.682362e-3 (cota del encargo: >= 5.682e-3), suma - 1 = 9e-14.
+0 exacto), rho_c - 1 = 5.682362e-3 (cota de las instrucciones: >= 5.682e-3), suma - 1 = 9e-14.
 1a cumple, pero SIN prediccion previa; no se escribe una despues.
 
 Configuracion de 1b (fijada antes de lanzar): fracciones de partida, las de
-`runs.cuadrado_adam` de `giro_fuerte.json` (rho_c = 2.5919); SLSQP con maxiter 200,
+`runs.cuadrado_adam` de `pulso_fuerte.json` (rho_c = 2.5919); SLSQP con maxiter 200,
 ftol 1e-10, cotas (0, 1), igualdad sum(f) = 1; funcion -(rho_c - 1) / 0.45304582729454346;
 corte a los 3600 s (se mira el reloj antes de cada evaluacion). En cada evaluacion, ademas
 del gradiente, una simulacion con diagnosticos (s_c, CFL, rho y p minimas).
@@ -1338,7 +1338,7 @@ Predicciones de Claude (ninguna medida del caso fuerte hecha todavia en esta ses
 
 Medida: mejor cuadrado, punto de Adam y punto de SLSQP (si existe), sin optimizar, con
 nx = 256, 512 y 1024 (2480, 4960 y 9920 pasos), y la misma simulacion seguida sin fuente
-hasta t = 0.6. Lo que el encargo ya da (script de NumPy) NO es prediccion mia: rho_c(T)
+hasta t = 0.6. Lo que las instrucciones ya dan (script de NumPy) NO es prediccion mia: rho_c(T)
 del cuadrado 2.46332, 2.47649, 2.48816 y del punto de Adam 2.59194, 2.61291, 2.61885
 (ventaja de Adam sobre el cuadrado: +5.22 %, +5.51 %, +5.25 %; el cuadrado sube 0.0132 y
 0.0117 al refinar, no converge; Adam 0.0210 y 0.0059), y el maximo en el tiempo entre
@@ -1362,7 +1362,7 @@ Predicciones de Claude:
 Familia f_k ~ integral de (t - t0)^p en [t0, t1] (`drive.ramp_fractions`). Nelder-Mead de
 scipy con cotas (t0 y t1 en [0, T_p], p en [0, 20]; la cota de p es mia), simplex inicial
 con pasos (0.02, 0.02, 0.5), exactamente 100 evaluaciones por partida (se corta en la
-101). Partidas, fijadas antes: (0, 0.3006, 4.427) (la del encargo), (0, 0.45, 1) (rampa
+101). Partidas, fijadas antes: (0, 0.3006, 4.427) (la de las instrucciones), (0, 0.45, 1) (rampa
 lineal en toda la ventana) y (0.2375, 0.30, 0.5) (sobre el mejor cuadrado, intervalos 20
 a 24). Pulsos con CFL > 0.4: descartados (valor 0, el peor posible).
 
@@ -1383,7 +1383,7 @@ Medida (base: estado suave, gamma = 1.4, split, van Albada): `dcfd.cost.run_matr
 128 pasos, mallas 16, 32 y 64; forward, grad y grad_ckpt (tramo por defecto: 1 paso).
 Referencia (`cost.json`, 64 x 64, 128 pasos): grad / forward 11.2, ckpt / forward 6.5.
 
-Hipotesis del encargo: el cociente baja en mallas pequenas porque el coste lo domina el
+Hipotesis de las instrucciones: el cociente baja en mallas pequenas porque el coste lo domina el
 trafico de memoria.
 
 Cuentas previas: la cinta de un paso ocupa 157 estados = 1.2 MB (16), 4.9 MB (32) y
@@ -1406,9 +1406,9 @@ simulacion directa (que encarece el denominador) y no del trafico de memoria: en
 la hipotesis queda SIN establecer, aunque el cociente baje. Si se cumple mi prediccion 3
 (baja ckpt / forward pero no grad / forward), eso si apunta a la memoria.
 
-### Punto 1. Medido despues (`python run_all.py giro_slsqp`, 1169 s, enchufado)
+### Punto 1. Medido despues (`python run_all.py pulso_slsqp`, 1169 s, enchufado)
 
-`results/giro_slsqp.json`, `results/giro_slsqp.png`. Lanzado con systemd-inhibit y nohup.
+`results/pulso_slsqp.json`, `results/pulso_slsqp.png`. Lanzado con systemd-inhibit y nohup.
 
        a) caso debil desde uniforme: 4 iteraciones, 4 evaluaciones, 22 s; estado 0
           fraccion del intervalo 10: 1.000000; rho_c - 1 = 5.682362e-03; prueba superada: True
@@ -1454,7 +1454,7 @@ la hipotesis queda SIN establecer, aunque el cociente baje. Si se cumple mi pred
   "iteraciones" de la primera version de la figura y la premisa del test de la malla
   reducida. Tests nuevos: `tests/test_cierre.py`, 16 pasan en 19 s.
 
-### Punto 2. Medido despues (`python run_all.py giro_malla`, 163 s, `results/giro_malla.json`)
+### Punto 2. Medido despues (`python run_all.py pulso_malla`, 163 s, `results/pulso_malla.json`)
 
     pulso     nx   celdas  rho_c(T)       dif. NumPy  s_c      CFL max  max en t   instante  max/rho_c(T)-1
     cuadrado   256   10    2.4633203786   +1.8e-12    1.07018  0.2329   2.465535   0.50060   9.0e-4
@@ -1477,9 +1477,9 @@ En todas las filas rho y p minimas positivas (rho minima entre 0.115 y 0.187). E
 en el tiempo es el de la muestra (un valor por paso); con parabola por tres puntos el
 instante cambia menos de 1e-4.
 
-- Comprobacion del encargo: los seis valores coinciden con el script de NumPy; mayor
+- Comprobacion de las instrucciones: los seis valores coinciden con el script de NumPy; mayor
   diferencia 2.0e-11 (cota 1e-8).
-- Discrepancia pequena con el encargo, sin ajustar: el instante del maximo del punto de
+- Discrepancia pequena con las instrucciones, sin ajustar: el instante del maximo del punto de
   Adam en 1024 es 0.49934, fuera (por 1.6e-4) del intervalo 0.4995-0.5006 que daba el
   script. Los demas caen dentro.
 - rho_c(T) NO esta convergido en malla: el cuadrado sube casi lo mismo en cada
@@ -1497,7 +1497,7 @@ instante cambia menos de 1e-4.
   256 (+0.0017 frente a +0.0032) y no cambia de signo, pero en 512 es mayor (+0.0040).
 - Prediccion 5: acierto (9.2e-5 y 2.7e-4 en 256; ningun maximo al final de la simulacion).
 
-### Punto 3. Medido despues (`python run_all.py giro_rampa_lisa`, 266 s, `results/giro_rampa_lisa.json`)
+### Punto 3. Medido despues (`python run_all.py pulso_rampa_lisa`, 266 s, `results/pulso_rampa_lisa.json`)
 
        a) t0 = 0.0, t1 = 0.3006, p = 4.427: rho_c = 2.504452 (NumPy: 2.5045); s_c 1.0497; CFL maximo 0.280
        b) partida referencia (0.0, 0.3006, 4.427): 100 evaluaciones; rho_c 2.5045 -> 2.505365 en t0 = 0.0000, t1 = 0.3007, p = 3.831 (evaluacion 95); s_c 1.0287; CFL 0.285
@@ -1519,8 +1519,8 @@ instante cambia menos de 1e-4.
   subia. Referencia y lineal coinciden en (t1, p) a (4e-6, 1.5e-3) y en rho_c a 7e-8.
 - La familia es plana en p: de 4.427 a 3.831 rho_c solo cambia 9e-4, pero s_c pasa de
   1.0497 a 1.0287.
-- Prediccion 1: acierto por poco (diferencia con 2.5045: -4.8e-5, cota 5e-5; el dato del
-  encargo tiene cuatro decimales).
+- Prediccion 1: acierto por poco (diferencia con 2.5045: -4.8e-5, cota 5e-5; el dato de las
+  instrucciones tiene cuatro decimales).
 - Prediccion 2: acierto por poco (2.50537, previsto 2.505-2.53).
 - Prediccion 3: fallo en lo principal: dos de las tres partidas SI acaban en los mismos
   parametros. La lineal parte de 1.38 (acierto: < 2.3) pero acaba en 2.50537 (fallo:
@@ -1544,7 +1544,7 @@ nueve medidas (portatil enchufado). Un proceso por medida, mediana de 3 repetici
     grad 8-14 %, grad_ckpt 0.6-1.8 %
     memoria anadida de forward: 52, 54 y 58 MB
 
-- Veredicto sobre la hipotesis del encargo ("el cociente baja en mallas pequenas porque
+- Veredicto sobre la hipotesis de las instrucciones ("el cociente baja en mallas pequenas porque
   el coste lo domina el trafico de memoria"): los datos NO la apoyan. Con el criterio
   fijado antes: (i) falla, los cocientes no bajan de forma monotona (grad / forward
   10.1, 15.0, 10.7; ckpt / forward 3.7, 7.1, 6.3: el mayor es el de 32 en los dos);
@@ -1574,35 +1574,35 @@ nueve medidas (portatil enchufado). Un proceso por medida, mediana de 3 repetici
 
 ### Cierre de la sesion (2026-12-08, 20:15)
 
-- pytest completo sobre el codigo final: `147 passed in 671.08s (0:11:11)` (131 de
-  `giro-v1` mas 16 de `tests/test_cierre.py`). Ninguna cota cambiada.
-- Diferencias con `giro-v1` en ficheros que ya existian: `src/dcfd/drive.py` (118 lineas
+- pytest completo sobre el codigo final: `147 passed in 671.08s (0:11:11)` (131 del
+  commit `c6a0a97` mas 16 de `tests/test_cierre.py`). Ninguna cota cambiada.
+- Diferencias con `c6a0a97` en ficheros que ya existian: `src/dcfd/drive.py` (118 lineas
   anadidas al final, ninguna modificada), `run_all.py` (bloque del grupo `cierre` y una
   linea del arranque cambiada para que `cierre` no se calcule por defecto) y este log.
 - Resumen: `report/cierre_giro.md`. `CLAUDE.md` y `README.md` no se han tocado.
 
-## Entrega: seccion del giro en el notebook y correcciones de la revision (2026-12-08, sesion autonoma, rama `entrega-final`)
+## Entrega: seccion de la ampliacion en el notebook y correcciones de la revision (2026-12-08, sesion autonoma, rama `entrega-final`)
 
-Prompt (resumen): dejar la entrega cerrada. Seccion nueva del notebook con el giro (sin
+Prompt (resumen): dejar la entrega cerrada. Seccion nueva del notebook con la ampliacion (sin
 recalcular), 15 correcciones de la revision, `README.md`, `CLAUDE.md` y
 `report/limitaciones_giro.md` al dia, regenerar la entrega, pytest completo y, solo si todo
-pasa, unir a `master` con la etiqueta `giro-v2`. Ningun calculo nuevo; cada numero, de
+pasa, unir a `master` y etiquetar. Ningun calculo nuevo; cada numero, de
 `results/*.json`.
 
 Que se ha hecho:
 
-- `notebooks/tarea15.ipynb`: seccion 7 (el giro) con 5 celdas de codigo que solo leen
-  `results/giro_*.json`; las figuras `giro_fuerte.png` y `giro_slsqp.png` van como adjuntos de
+- `notebooks/tarea15.ipynb`: seccion 7 (la ampliacion) con 5 celdas de codigo que solo leen
+  `results/pulso_*.json`; las figuras `pulso_fuerte.png` y `pulso_slsqp.png` van como adjuntos de
   las celdas de texto. Las 15 correcciones de la revision. Seccion "Uso de IA" reescrita con
-  hechos del repositorio y cinco lineas `[COMPLETAR POR LA AUTORA: ...]`.
-- `tools/build_notebook.py`: incrusta `drive.py` y los siete JSON del giro.
+  hechos del repositorio y cinco lineas marcadas para que las escribiera la autora.
+- `tools/build_notebook.py`: incrusta `drive.py` y los siete JSON de la ampliacion.
 - `tests/test_build_notebook.py`: 6 tests nuevos (numeros de la seccion 7 y de las
   correcciones contra `results/`, figuras incrustadas sin cambios, la seccion 7 no simula,
   numero de tests citado). Total: 153 tests.
 
 Errores y desajustes de esta sesion:
 
-1. El encargo daba por hecho "el test que ya comprueba los numeros del notebook". No
+1. Las instrucciones daban por hecho "el test que ya comprueba los numeros del notebook". No
    existia: `test_build_notebook.py` solo comprobaba la construccion. Se han escrito los
    tests nuevos en ese fichero. Como se detecto: al ir a anadir los numeros al test.
 2. Escribi "150 tests" en el notebook antes de terminar los tests nuevos; son 153. Lo
@@ -1613,13 +1613,13 @@ Errores y desajustes de esta sesion:
    dentro de la formula.
 4. Las celdas nuevas no llevaban `id` (aviso `MissingIDFieldWarning` en la primera
    ejecucion). nbconvert los anade al ejecutar; el fichero guardado ya los tiene.
-5. Fecha: el encargo situa la sesion autonoma del giro el 6 de diciembre; el repositorio
+5. Fecha: las instrucciones situan la sesion autonoma de la ampliacion el 6 de diciembre; el repositorio
    (`report/resumen_giro.md`, `git log`) dice 5 de diciembre, 16:20-20:05. El notebook usa la
    del repositorio.
 6. Dos numeros de las correcciones no estan en ningun JSON y se calculan en el propio
    notebook: las celdas que ocupa el choque de Sod (2 con van Leer, 4 con van Albada, entre
    el 5 y el 95 % del salto de presion, 100 celdas) y el minimo del limitador de van Albada
-   (-0,21 en a = -0,41, que tambien comprueba un test). No son simulaciones nuevas del giro
+   (-0,21 en a = -0,41, que tambien comprueba un test). No son simulaciones nuevas de la ampliacion
    ni tocan `results/`.
 
 ### Cierre de la sesion (2026-12-08, 21:25)
@@ -1634,17 +1634,17 @@ Errores y desajustes de esta sesion:
 - pytest completo: `153 passed in 746.95s (0:12:26)`. Ninguna cota cambiada. No se ha
   tocado `results/` ni `src/dcfd`.
 
-## Cierre de la entrega con el informe (2026-12-08, sesion autonoma, etiqueta `giro-v3`)
+## Cierre de la entrega con el informe (2026-12-08, sesion autonoma, commit `cdcd1a7`)
 
 Prompt (resumen): quitar las lineas pendientes del notebook, compilar
 `report/informe_tarea15.tex` sin cambiar su texto, comparar sus numeros con `results/` y con
-el notebook, actualizar `CLAUDE.md` y `README.md`, regenerar la entrega y etiquetar `giro-v3`.
+el notebook, actualizar `CLAUDE.md` y `README.md`, regenerar la entrega y etiquetar.
 
 - El notebook del arbol de trabajo no era el del ultimo commit: se habia guardado encima una
   copia anterior (salidas del 6 de diciembre, "150 tests", sin los tres textos de la autora y
   sin salidas en la seccion 7). Ninguna diferencia era texto nuevo. Se restauro el del commit
   `f880041` y sobre el se hicieron los dos cambios pedidos. Como se detecto: `git status` y
-  una linea `COMPLETAR` que ya estaba sustituida.
+  una linea pendiente de la autora que ya estaba sustituida.
 - `report/informe_tarea15.tex` no estaba en `report/`: se copio sin cambios desde
   `~/Descargas/informe_tarea15.tex` (28237 bytes, 21:14).
 - No hay pdflatex (ni otro motor de LaTeX) en este equipo: el PDF NO se ha compilado y el

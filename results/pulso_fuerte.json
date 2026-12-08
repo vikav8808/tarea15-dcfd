@@ -897,7 +897,7 @@
     0.999966766084882,
     0.999966766084882
    ],
-   "stop": "plan B: la perdida no baja en 10 iteraciones",
+   "stop": "criterio de parada alternativo: la perdida no baja en 10 iteraciones",
    "iterations": 70,
    "evaluations": 132,
    "theta": [

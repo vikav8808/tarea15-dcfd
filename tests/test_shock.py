@@ -1,4 +1,4 @@
-"""Giro (G2): relaciones de Rankine-Hugoniot y seguimiento del frente (src/dcfd/shock.py)."""
+"""Ampliacion (G2): relaciones de Rankine-Hugoniot y seguimiento del frente (src/dcfd/shock.py)."""
 import numpy as np
 import pytest
 

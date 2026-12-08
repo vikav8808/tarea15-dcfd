@@ -1,4 +1,4 @@
-"""Giro: pulso de calentamiento que comprime el centro del dominio.
+"""Ampliacion: pulso de calentamiento que comprime el centro del dominio.
 
 Problema cuasi-1D sobre el solver 2D (nx x ny celdas, uniforme en y, contornos
 periodicos, gamma = 5/3, gas inicial en reposo con rho = 1 y p = 1).
@@ -297,7 +297,7 @@ def theta_from_fractions(fractions, floor=1e-300):
     return jnp.log(jnp.maximum(jnp.asarray(fractions), floor))
 
 
-# ------------------------------------------------- cierre del giro (anadidos)
+# ------------------------------------------------- cierre de la ampliacion (anadidos)
 def interval_power(problem, fractions, e_tot=None):
     """Potencia de cada intervalo a partir de las fracciones de energia, sin
     softmax: P_k = E_tot f_k / Dt_k, con Dt_k = steps_per_interval * dt."""

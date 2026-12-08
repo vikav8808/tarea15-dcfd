@@ -1,7 +1,7 @@
-"""Giro (G1.1): fuente de calentamiento sobre el solver 2D (src/dcfd/drive.py).
+"""Ampliacion (G1.1): fuente de calentamiento sobre el solver 2D (src/dcfd/drive.py).
 
 Malla reducida (64 x 4, 160 pasos) para no alargar la bateria; las mismas
-comprobaciones se repiten en la malla de produccion en run_all.py (giro).
+comprobaciones se repiten en la malla de produccion en run_all.py (grupo pulso).
 Cotas fijadas antes de ejecutar: 1e-12 en error absoluto (magnitudes de orden 1).
 """
 import jax

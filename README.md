@@ -2,13 +2,13 @@
 
 **Autora:** Viktoria Kvartyuk  
 **Asignatura:** Métodos Numéricos Avanzados, Máster en Ciencia y Tecnología Nuclear (UPM); trabajo «CFD con LLMs» (prof. Pedro Velarde)  
-**Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa). Como extensión («giro»), optimiza la forma temporal de un pulso de calentamiento de energía fija para comprimir el centro del dominio.
-**Entrega:** `entrega/tarea15_entrega.ipynb` (autocontenido y ejecutado), su copia `entrega/tarea15_entrega.html` y el informe `report/informe_tarea15.tex` (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `results/`); etiqueta `giro-v3`.
+**Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa). Como ampliación, optimiza la forma temporal de un pulso de calentamiento de energía fija para comprimir el centro del dominio.
+**Entrega:** `entrega/tarea15_entrega.ipynb` (autocontenido y ejecutado), su copia `entrega/tarea15_entrega.html` y el informe `report/informe_tarea15.tex` (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `results/`); etiqueta `entrega-v1`.
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
     pytest -q            # 153 tests (117 de la base, 16 de drive, 4 de shock y 16 de cierre), unos 11 minutos
-    python run_all.py    # calcula la base (unos 57 minutos) y redibuja las figuras del giro
+    python run_all.py    # calcula la base (unos 57 minutos) y redibuja las figuras de la ampliacion
 
 Con ROS 2 cargado en la terminal, `pytest` necesita:
 
@@ -22,7 +22,7 @@ Notebooks (Restart & Run All; unos 4 minutos con `QUICK = True`, unos 20 con `Fa
   y resultados incrustados; no necesita el repositorio). No se edita a mano: lo genera
   y lo ejecuta, en una carpeta vacia fuera del repositorio, `python tools/build_notebook.py`.
   `entrega/` lleva una copia de ese fichero, su HTML y `LEEME.txt`.
-- La seccion 7 de los dos (el giro) no se recalcula: muestra los `results/giro_*.json` y
+- La seccion 7 de los dos (la ampliacion) no se recalcula: muestra los `results/pulso_*.json` y
   dos figuras de `results/`, incrustadas como adjuntos. `tests/test_build_notebook.py`
   comprueba contra `results/` los numeros de esa seccion y los de la revision del 2026-12-08.
 
@@ -54,7 +54,7 @@ portatil enchufado y en CPU: 3424 s (57 min 4 s) en total. `sod` se midio aparte
 | | `opt_lbfgs` | `opt_lbfgs.json`: problema B con L-BFGS y coste frente a Adam | 10 min 46 s |
 | | `cfl_history` | `cfl_history.json`: CFL a lo largo de la optimizacion | 3 min 14 s |
 
-### Grupo `giro`: pulso de calentamiento
+### Grupo `pulso`: pulso de calentamiento
 
 Problema cuasi-1D sobre el mismo solver (256 x 4, gamma = 5/3, periodico, van Albada,
 split): una fuente de calentamiento `P(t) g(x)` centrada en x = 0, con `P(t)` constante
@@ -66,9 +66,9 @@ Tres formas de lanzar `run_all.py`:
 
 | Orden | Que hace | Tiempo |
 |---|---|---|
-| `python run_all.py` | Calcula la base (grupos `validacion`, `gradiente`, `coste`, `optimizacion`) y redibuja las figuras del giro desde `results/`, sin recalcular. Si falta algun resultado del giro, avisa y sigue | 57 min la base (3424 s) + 3 s de redibujar el giro |
-| `python run_all.py giro` | Calcula y dibuja el grupo `giro` entero | 2 h 50 min (suma de la tabla de abajo: 10172 s) |
-| `python run_all.py --solo-figuras` | Redibuja todo desde `results/`, sin recalcular | no medido (el giro, 3 s) |
+| `python run_all.py` | Calcula la base (grupos `validacion`, `gradiente`, `coste`, `optimizacion`) y redibuja las figuras de la ampliacion desde `results/`, sin recalcular. Si falta algun resultado de la ampliacion, avisa y sigue | 57 min la base (3424 s) + 3 s de redibujar la ampliacion |
+| `python run_all.py pulso` | Calcula y dibuja el grupo `pulso` entero | 2 h 50 min (suma de la tabla de abajo: 10172 s) |
+| `python run_all.py --solo-figuras` | Redibuja todo desde `results/`, sin recalcular | no medido (la ampliacion, 3 s) |
 
 Tiempos de cada parte medidos el 2026-12-05 y el 2026-12-06 al calcularla por separado
 (portatil enchufado, CPU, 8 hilos). La columna «Repeticion» es la ejecucion de una vez
@@ -78,39 +78,39 @@ bit con los originales salvo los tiempos y una iteracion de Adam
 
 | Parte | Que genera en `results/` | Tiempo | Repeticion |
 |---|---|---|---|
-| `giro_grad` | `giro_grad.json` (bloque `debil`): gradiente frente a diferencias finitas por `h`, modo directo frente a inverso, ruido de redondeo | 9 min 36 s | 8 min 29 s |
-| `giro_medidas` | `giro_medidas.json`: desplazamiento del maximo con E_tot, E_tot/10 y E_tot/100 | 52 s | 48 s |
-| `giro_debil` | `giro_debil.json`, `giro_debil.png`: caso debil (E_tot = 1,2e-3, 24 intervalos), 300 pulsos cuadrados y Adam (500 iteraciones) | 16 min 8 s | 16 min 13 s |
-| `giro_barrido` | `giro_barrido.json`: barrido de E_tot y de la ventana del pulso, CFL de los pulsos cuadrados, choque y Rankine-Hugoniot | 16 min 15 s | 16 min 10 s |
-| `giro_grad_fuerte` | `giro_grad.json` (bloque `fuerte`): gradiente del caso fuerte (necesita `giro_barrido.json`) | 5 min 46 s | 5 min 48 s |
-| `giro_fuerte` | `giro_fuerte.json`, `giro_fuerte.png`: caso fuerte (E_tot = 0,8, 36 intervalos, 2480 pasos), L-BFGS y Adam | 1 h 15 min 18 s | 1 h 15 min 21 s |
-| `giro_simplex` | `giro_simplex.json`: condiciones de optimo en el simplex de los puntos finales (necesita `giro_fuerte.json`) | 36 s | 34 s |
-| `giro_rampa` | `giro_fuerte_rampa.json`, `giro_fuerte_rampa.png`: Adam desde la partida rampa | 29 min 1 s | 29 min 2 s |
-| `giro_refino` | `giro_refino.json`: desplazamiento del maximo del caso debil con nx = 128, 256 y 512 | 8 s | 8 s |
-| `giro_debil_512` | `giro_debil_512.json`: los 24 G_k del caso debil con nx = 512 (necesita `giro_debil.json`) | 8 s | – |
-| `giro_reinicio` | `giro_reinicio.json`: L-BFGS reiniciado desde su punto final con un 1 % de energia uniforme (necesita `giro_fuerte.json`) | 15 min 44 s | – |
+| `pulso_grad` | `pulso_grad.json` (bloque `debil`): gradiente frente a diferencias finitas por `h`, modo directo frente a inverso, ruido de redondeo | 9 min 36 s | 8 min 29 s |
+| `pulso_medidas` | `pulso_medidas.json`: desplazamiento del maximo con E_tot, E_tot/10 y E_tot/100 | 52 s | 48 s |
+| `pulso_debil` | `pulso_debil.json`, `pulso_debil.png`: caso debil (E_tot = 1,2e-3, 24 intervalos), 300 pulsos cuadrados y Adam (500 iteraciones) | 16 min 8 s | 16 min 13 s |
+| `pulso_barrido` | `pulso_barrido.json`: barrido de E_tot y de la ventana del pulso, CFL de los pulsos cuadrados, choque y Rankine-Hugoniot | 16 min 15 s | 16 min 10 s |
+| `pulso_grad_fuerte` | `pulso_grad.json` (bloque `fuerte`): gradiente del caso fuerte (necesita `pulso_barrido.json`) | 5 min 46 s | 5 min 48 s |
+| `pulso_fuerte` | `pulso_fuerte.json`, `pulso_fuerte.png`: caso fuerte (E_tot = 0,8, 36 intervalos, 2480 pasos), L-BFGS y Adam | 1 h 15 min 18 s | 1 h 15 min 21 s |
+| `pulso_simplex` | `pulso_simplex.json`: condiciones de optimo en el simplex de los puntos finales (necesita `pulso_fuerte.json`) | 36 s | 34 s |
+| `pulso_rampa` | `pulso_fuerte_rampa.json`, `pulso_fuerte_rampa.png`: Adam desde la partida rampa | 29 min 1 s | 29 min 2 s |
+| `pulso_refino` | `pulso_refino.json`: desplazamiento del maximo del caso debil con nx = 128, 256 y 512 | 8 s | 8 s |
+| `pulso_debil_512` | `pulso_debil_512.json`: los 24 G_k del caso debil con nx = 512 (necesita `pulso_debil.json`) | 8 s | – |
+| `pulso_reinicio` | `pulso_reinicio.json`: L-BFGS reiniciado desde su punto final con un 1 % de energia uniforme (necesita `pulso_fuerte.json`) | 15 min 44 s | – |
 
-- `giro_fuerte` y `giro_rampa` lanzan Adam con un numero fijo de iteraciones (211). Los
-  resultados guardados de `giro_fuerte` son anteriores a ese cambio: sus dos ejecuciones
+- `pulso_fuerte` y `pulso_rampa` lanzan Adam con un numero fijo de iteraciones (211). Los
+  resultados guardados de `pulso_fuerte` son anteriores a ese cambio: sus dos ejecuciones
   de Adam se cortaron por tiempo (211 y 207 iteraciones) y no se han repetido. El tiempo
   de la tabla es el de entonces.
 - `--sufijo=_rerun` hace que los ficheros se lean y escriban con ese sufijo
-  (`giro_fuerte_rerun.json`, ...), sin tocar los que ya hay.
-- Limitaciones del giro, cada una con su medida: `report/limitaciones_giro.md`.
+  (`pulso_fuerte_rerun.json`, ...), sin tocar los que ya hay.
+- Limitaciones de la ampliacion, cada una con su medida: `report/limitaciones_giro.md`.
 
-### Grupo `cierre`: cierre del giro (2026-12-08)
+### Grupo `cierre`: cierre de la ampliacion (2026-12-08)
 
-No se calcula por defecto ni con el grupo `giro`: `python run_all.py cierre` o cada parte
-por su nombre. Sin argumentos, `run_all.py` solo redibuja `giro_slsqp.png`. Tiempos del
+No se calcula por defecto ni con el grupo `pulso`: `python run_all.py cierre` o cada parte
+por su nombre. Sin argumentos, `run_all.py` solo redibuja `pulso_slsqp.png`. Tiempos del
 2026-12-08 (portatil enchufado); resumen en `report/cierre_giro.md`. Tests de lo que
 anade a `drive.py`: `tests/test_cierre.py` (16).
 
 | Parte | Que genera en `results/` | Tiempo |
 |---|---|---|
-| `giro_slsqp` | `giro_slsqp.json`, `giro_slsqp.png`: maximo de rho_c(T) sobre las fracciones de energia (simplex, sin softmax) con SLSQP; prueba en el caso debil y caso fuerte desde el punto de Adam y desde uniforme (necesita `giro_barrido.json`, `giro_fuerte.json`, `giro_simplex.json`) | 19 min 29 s |
-| `giro_malla` | `giro_malla.json`: mejor cuadrado, punto de Adam y punto de SLSQP con nx = 256, 512 y 1024, sin optimizar | 2 min 43 s |
-| `giro_rampa_lisa` | `giro_rampa_lisa.json`: rampa lisa de 3 parametros con Nelder-Mead (3 partidas, 100 simulaciones cada una) | 4 min 26 s |
-| `cost_malla` | `cost_malla.json`: gradiente / simulacion con 128 pasos en mallas 16, 32 y 64 (base, no giro; solo Linux) | 1 min 3 s |
+| `pulso_slsqp` | `pulso_slsqp.json`, `pulso_slsqp.png`: maximo de rho_c(T) sobre las fracciones de energia (simplex, sin softmax) con SLSQP; prueba en el caso debil y caso fuerte desde el punto de Adam y desde uniforme (necesita `pulso_barrido.json`, `pulso_fuerte.json`, `pulso_simplex.json`) | 19 min 29 s |
+| `pulso_malla` | `pulso_malla.json`: mejor cuadrado, punto de Adam y punto de SLSQP con nx = 256, 512 y 1024, sin optimizar | 2 min 43 s |
+| `pulso_rampa_lisa` | `pulso_rampa_lisa.json`: rampa lisa de 3 parametros con Nelder-Mead (3 partidas, 100 simulaciones cada una) | 4 min 26 s |
+| `cost_malla` | `cost_malla.json`: gradiente / simulacion con 128 pasos en mallas 16, 32 y 64 (base, no de la ampliacion; solo Linux) | 1 min 3 s |
 
 ### Uso
 

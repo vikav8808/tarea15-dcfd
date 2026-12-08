@@ -1,9 +1,9 @@
-"""Cierre del giro: funciones anadidas a src/dcfd/drive.py el 2026-12-08
+"""Cierre de la ampliacion: funciones anadidas a src/dcfd/drive.py el 2026-12-08
 (`interval_power`, `simulate_history_of_power`, `ramp_fractions`,
 `maximize_on_simplex`).
 
 Malla reducida (64 x 4, 160 pasos), como tests/test_drive.py; el caso debil de
-produccion se comprueba en run_all.py (parte giro_slsqp).
+produccion se comprueba en run_all.py (parte pulso_slsqp).
 Cotas fijadas antes de ejecutar: 1e-12 en error absoluto (magnitudes de orden 1).
 """
 import jax

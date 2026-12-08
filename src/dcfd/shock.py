@@ -1,4 +1,4 @@
-"""Giro: relaciones de Rankine-Hugoniot y seguimiento del choque de cabeza.
+"""Ampliacion: relaciones de Rankine-Hugoniot y seguimiento del choque de cabeza.
 
 Solo NumPy (analisis de resultados; nada de esto se deriva). El choque avanza
 hacia +x sobre gas en reposo (rho1, p1) y se refleja en x = 0.5, que por

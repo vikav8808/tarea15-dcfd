@@ -54,9 +54,9 @@ def test_results_are_embedded_and_round_trip():
 
     source = bn.SOURCE.read_text()
     read = set(re.findall(r'RESULTS / \\?"([a-z_0-9]+\.json)', source))
-    read |= set(re.findall(r'giro_json\(\\?"([a-z_0-9]+\.json)', source))   # los del giro (seccion 7)
+    read |= set(re.findall(r'pulso_json\(\\?"([a-z_0-9]+\.json)', source))   # los de la ampliacion (seccion 7)
     assert read and read <= set(bn.RESULT_FILES), read - set(bn.RESULT_FILES)
-    assert {n for n in bn.RESULT_FILES if n.startswith("giro_")} <= read   # y no sobra ninguno del giro
+    assert {n for n in bn.RESULT_FILES if n.startswith("pulso_")} <= read   # y no sobra ninguno de la ampliacion
 
 
 def test_notebook_does_not_depend_on_the_repository():
@@ -117,12 +117,12 @@ def _check(text, snippets):
     assert not missing, missing
 
 
-def test_giro_section_numbers_come_from_results():
-    """Cada numero del texto de la seccion 7 (el giro) sale de results/*.json.
+def test_pulso_section_numbers_come_from_results():
+    """Cada numero del texto de la seccion 7 (la ampliacion) sale de results/*.json.
     Las tablas de esa seccion las construye el propio notebook con los JSON."""
-    text = _markdown("## 7. El giro", "## 8. Conclusiones")
-    fu, sl, ra = _load("giro_fuerte.json"), _load("giro_slsqp.json"), _load("giro_rampa_lisa.json")
-    sx, ma, gr, me, de = (_load(f"giro_{n}.json") for n in ("simplex", "malla", "grad", "medidas", "debil"))
+    text = _markdown("## 7. Ampliación", "## 8. Conclusiones")
+    fu, sl, ra = _load("pulso_fuerte.json"), _load("pulso_slsqp.json"), _load("pulso_rampa_lisa.json")
+    sx, ma, gr, me, de = (_load(f"pulso_{n}.json") for n in ("simplex", "malla", "grad", "medidas", "debil"))
     sq, adam = fu["comparison"]["square"], fu["runs"]["cuadrado_adam"]
     a, u = sl["runs"]["adam"], sl["runs"]["uniforme"]
     fin, cond = a["final"]["summary"], a["final"]["simplex"]
@@ -297,8 +297,8 @@ def test_van_albada_minimum_quoted_in_the_notebook():
     assert quote == "mínimo $-0{,}21$ en $a = -0{,}41$" and text.count(quote) == 3
 
 
-def test_giro_figures_are_embedded_unchanged():
-    """Las figuras del giro van como adjuntos de las celdas de texto, identicas a las de results/."""
+def test_pulso_figures_are_embedded_unchanged():
+    """Las figuras de la ampliacion van como adjuntos de las celdas de texto, identicas a las de results/."""
     import base64
 
     for nb in (json.loads(bn.SOURCE.read_text()), bn.build()):
@@ -312,12 +312,12 @@ def test_giro_figures_are_embedded_unchanged():
             assert data == (ROOT / "results" / name).read_bytes(), name
 
 
-def test_giro_section_does_not_simulate():
+def test_pulso_section_does_not_simulate():
     """La seccion 7 solo lee results/: ninguna de sus celdas de codigo llama al solver ni a drive,
     salvo para mostrar el codigo fuente."""
     cells = json.loads(bn.SOURCE.read_text())["cells"]
     texts = ["".join(c["source"]) for c in cells]
-    i0 = next(i for i, t in enumerate(texts) if t.startswith("## 7. El giro"))
+    i0 = next(i for i, t in enumerate(texts) if t.startswith("## 7. Ampliación"))
     i1 = next(i for i, t in enumerate(texts) if t.startswith("## 8. Conclusiones"))
     code = [t for c, t in zip(cells[i0:i1], texts[i0:i1]) if c["cell_type"] == "code"]
     assert len(code) == 5
