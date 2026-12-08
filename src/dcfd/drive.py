@@ -295,3 +295,118 @@ def theta_from_fractions(fractions, floor=1e-300):
     """theta tal que softmax(theta) = fractions (las fracciones nulas quedan
     en log(floor), es decir, 0 a precision de maquina)."""
     return jnp.log(jnp.maximum(jnp.asarray(fractions), floor))
+
+
+# ------------------------------------------------- cierre del giro (anadidos)
+def interval_power(problem, fractions, e_tot=None):
+    """Potencia de cada intervalo a partir de las fracciones de energia, sin
+    softmax: P_k = E_tot f_k / Dt_k, con Dt_k = steps_per_interval * dt."""
+    e_tot = problem["e_tot"] if e_tot is None else e_tot
+    return e_tot * jnp.asarray(fractions) / (problem["steps_per_interval"] * problem["dt"])
+
+
+def simulate_history_of_power(problem, power):
+    """Como `simulate_history`, pero con la potencia de cada paso dada
+    directamente (`power`, de cualquier longitud): sirve para pulsos dados por
+    sus fracciones (sin softmax) y para seguir la simulacion sin fuente mas
+    alla de T, alargando `power` con ceros. Mismos diagnosticos, sin perfiles."""
+    pr = problem
+    dt, dx, dy, gamma = pr["dt"], pr["dx"], pr["dy"], pr["gamma"]
+    step = STEPS[pr["scheme"]]
+    src = dt * _source(pr["g"])
+
+    def body(U, p):
+        U = step(U, dt, dx, dy, "periodic", "periodic", gamma, pr["limiter"]) + p * src
+        W = cons_to_prim(U, gamma)
+        out = dict(rho_c=window_density(U, pr["mask"]), s_c=window_entropy(U, pr["mask"], gamma),
+                   cfl=cfl_number(U, dt, dx, dy, gamma), rho_min=jnp.min(W[0]),
+                   p_min=jnp.min(W[3]), p_max=jnp.max(W[3]),
+                   u_plus_c=jnp.max(jnp.abs(W[1]) + sound_speed(W, gamma)),
+                   energy=energy_per_length(U, dx), mass=jnp.sum(U[0]) * dx / U.shape[2],
+                   momentum=jnp.sum(U[1]) * dx / U.shape[2])
+        return U, out
+
+    return lax.scan(body, pr["U0"], power)
+
+
+def ramp_fractions(problem, t0, t1, p):
+    """Rampa lisa de 3 parametros: potencia proporcional a (t - t0)^p entre t0 y
+    t1 y nula fuera. Devuelve las fracciones de energia de los K intervalos
+    (NumPy): f_k proporcional a la integral de (t - t0)^p sobre la parte del
+    intervalo k que cae en [t0, t1], normalizada a suma 1. Con p = 0 es un pulso
+    cuadrado entre t0 y t1. Hace falta 0 <= t0 < t1 <= T_p y p > -1."""
+    t0, t1, p = float(t0), float(t1), float(p)
+    if not (0.0 <= t0 < t1 <= problem["t_pulse"] * (1.0 + 1e-12) and p > -1.0):
+        raise ValueError(f"rampa no valida: t0 = {t0}, t1 = {t1}, p = {p}")
+    edges = np.arange(problem["n_intervals"] + 1) * problem["steps_per_interval"] * problem["dt"]
+    lo, hi = np.clip(edges[:-1], t0, t1), np.clip(edges[1:], t0, t1)
+    w = ((hi - t0) ** (p + 1.0) - (lo - t0) ** (p + 1.0)) / (p + 1.0)
+    return w / w.sum()
+
+
+class _TimeLimit(Exception):
+    """Corte por tiempo de `maximize_on_simplex`."""
+
+
+def maximize_on_simplex(problem, fractions0, scale, maxiter=200, ftol=1e-10, time_limit=None,
+                        value_and_grad_power=None, diagnostics=None):
+    """Maximiza rho_c(T) sobre las fracciones f_k >= 0, sum(f_k) = 1, sin
+    softmax, con SLSQP (scipy). Minimiza -(rho_c - 1) / scale (la perdida de
+    `make_loss`), con el gradiente de jax (siempre con checkpointing).
+
+    `value_and_grad_power`: funcion ya compilada P_k -> (rho_c, d rho_c / d P_k);
+    si es None se compila aqui. `diagnostics`: funcion opcional f -> dict que se
+    llama en cada evaluacion y se guarda con ella. `time_limit` (s): antes de
+    cada evaluacion se mira el reloj y, si se ha pasado, se corta; es lo unico
+    que depende del reloj.
+
+    Devuelve un diccionario: `evaluations` (una fila por evaluacion: rho_c,
+    loss, fractions, seconds y los diagnosticos), `iterations` (indice de la
+    evaluacion en la que queda cada iteracion), `fractions` (punto final: el de
+    SLSQP o, si se corto, el de la ultima iteracion completa), `cut`, `status`
+    y `message` de SLSQP."""
+    import time
+
+    from scipy.optimize import minimize
+
+    pr, scale = problem, float(scale)
+    K = pr["n_intervals"]
+    to_power = pr["e_tot"] / (pr["steps_per_interval"] * pr["dt"])
+    if value_and_grad_power is None:
+        value_and_grad_power = jax.jit(jax.value_and_grad(lambda p_k: central_density_of_power(pr, p_k)))
+    t_start = time.perf_counter()
+    evals, iters = [], []
+
+    def fun(f):
+        if time_limit is not None and time.perf_counter() - t_start > time_limit:
+            raise _TimeLimit
+        rho_c, d = value_and_grad_power(jnp.asarray(to_power * f))
+        rho_c, d = float(rho_c), np.asarray(d, dtype=np.float64)
+        row = dict(rho_c=rho_c, loss=-(rho_c - 1.0) / scale, fractions=np.array(f, dtype=np.float64).tolist())
+        if diagnostics is not None:
+            row.update(diagnostics(np.array(f, dtype=np.float64)))
+        row["seconds"] = time.perf_counter() - t_start
+        evals.append(row)
+        return row["loss"], -(to_power / scale) * d
+
+    def callback(xk):   # la iteracion queda en la ultima evaluacion hecha en ese punto
+        x = np.asarray(xk).tolist()
+        iters.append(next((i for i in range(len(evals) - 1, -1, -1) if evals[i]["fractions"] == x), None))
+
+    f0 = np.asarray(fractions0, dtype=np.float64)
+    cut, res = False, None
+    try:
+        res = minimize(fun, f0, jac=True, method="SLSQP", bounds=[(0.0, 1.0)] * K,
+                       constraints=[dict(type="eq", fun=lambda f: np.sum(f) - 1.0,
+                                         jac=lambda f: np.ones(K))],
+                       callback=callback, options=dict(maxiter=maxiter, ftol=ftol))
+        x = np.asarray(res.x, dtype=np.float64)
+    except _TimeLimit:
+        cut = True
+        last = next((i for i in reversed(iters) if i is not None), 0)
+        x = np.asarray(evals[last]["fractions"]) if evals else f0
+    return dict(evaluations=evals, iterations=iters, fractions=x.tolist(), cut=cut,
+                n_evaluations=len(evals), n_iterations=len(iters),
+                status=None if res is None else int(res.status),
+                message="cortado por tiempo" if res is None else str(res.message),
+                seconds=time.perf_counter() - t_start, maxiter=maxiter, ftol=ftol, time_limit=time_limit)

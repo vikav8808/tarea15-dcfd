@@ -53,6 +53,7 @@ Tests a 2026-12-03: 104 (`pytest --collect-only`); a 2026-12-05: 111. Las cifras
 | 2026-12-05 | Fase 6.4: reejecutar el notebook y comparar sus salidas con las guardadas | En la fase 5 se cambiaron el codigo y los textos del notebook, pero se guardo sin reejecutar | Las salidas guardadas eran anteriores a los cambios: todavia imprimian "mejor error relativo" y "REQUISITO (< 1e-6): CUMPLIDO" a secas, justo lo que los textos nuevos decian que ya no se hacia, y la tabla del checkpointing era la del tramo antiguo | Comparando la salida de texto de cada celda con la guardada: cambian 10 de 23 | Notebook guardado ejecutado (202 s, sin errores) despues de actualizar los textos |
 | 2026-12-05 | Notebook, problema A: "`vmap` no acelera apenas (465 s las 8 juntas frente a 74 s una sola)" | Cifras del 2026-12-02 que no estaban guardadas en ningun fichero de `results/` | Ya no valen: en la ejecucion completa la parte `opt_params` entera (dos optimizaciones individuales y el lote de 8) tardo 455 s, menos que el lote solo segun el texto | Al cuadrar el tiempo por parte de `run_all.py` con las cifras del notebook | `opt_params.json` y `opt_multistart.json` guardan el tiempo; medido: 269 s el lote y 72 s una sola (2.1 veces menos que 8 seguidas). Texto del notebook corregido |
 | 2026-12-05 | Fase 6.5: numeros del notebook frente a la ejecucion completa | La celda de coste y la conclusion 3 daban la memoria con checkpointing como "crece como la raiz (exponente 0.47), de 131 a 894 MB" | Eran medidas del tramo antiguo. Con el tramo sqrt(nsteps / 157): 35-153 MB y exponente ajustado 0.37; hasta 256 pasos el tramo es de 1 paso y la memoria casi no crece, asi que en el intervalo medido no se ve el crecimiento como la raiz | `results/cost.json` regenerado | Textos del notebook con los numeros nuevos; la recta de referencia "raiz de n" de `cost.png` no se ha tocado |
+| 2026-12-08 | Sesion de cierre del giro, punto 1a: SLSQP en el caso debil, con la regla de escribir la prediccion antes de medir | Claude probo la funcion nueva `drive.maximize_on_simplex` lanzandola directamente sobre el caso debil de produccion | Esa prueba ES la medida del punto 1a, y se hizo sin prediccion escrita: el punto 1a no tiene prediccion previa valida | Al ir a escribir la prediccion del punto 1 con el resultado ya en pantalla | Anotado aqui y en la seccion del punto 1; las predicciones de 1b, 1c y 1d se escribieron antes de ejecutar nada del caso fuerte. No se reconstruye una prediccion de 1a despues |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -1288,3 +1289,45 @@ Comprobaciones (portatil enchufado, lanzadas con systemd-inhibit y nohup):
 - pytest completo despues de la union: `131 passed in 656.15s (0:10:56)`.
 - No se ha repetido ningun calculo del giro despues de la union. Lo unico de la base que
   toca al giro es `run_all.py` (parte `sod`), que no interviene en sus resultados.
+
+## Cierre del giro, sesion autonoma (2026-12-08, desde las 19:15, rama `giro-cierre`)
+
+Rama `giro-cierre` creada desde la etiqueta `giro-v1` (`c6a0a97`). Partes nuevas en el
+grupo `cierre` de `run_all.py`, que no se ejecuta por defecto ni con el grupo `giro`.
+Funciones anadidas al final de `src/dcfd/drive.py` (nada modificado): `interval_power`,
+`simulate_history_of_power`, `ramp_fractions`, `maximize_on_simplex`.
+
+### Punto 1. Optimo en el simplex con SLSQP (prediccion de 1b, 1c y 1d, antes de medir)
+
+Error de proceso de Claude en 1a: la prueba del caso debil se lanzo ANTES de escribir
+ninguna prediccion (era la primera prueba de `maximize_on_simplex` y coincide con la
+medida que pide 1a). Resultado de esa prueba (script suelto, luego repetido dentro de
+`giro_slsqp`): desde el reparto uniforme, 4 iteraciones y 4 evaluaciones, estado 0
+("Optimization terminated successfully"), fraccion del intervalo 10 igual a 1 (las demas,
+0 exacto), rho_c - 1 = 5.682362e-3 (cota del encargo: >= 5.682e-3), suma - 1 = 9e-14.
+1a cumple, pero SIN prediccion previa; no se escribe una despues.
+
+Configuracion de 1b (fijada antes de lanzar): fracciones de partida, las de
+`runs.cuadrado_adam` de `giro_fuerte.json` (rho_c = 2.5919); SLSQP con maxiter 200,
+ftol 1e-10, cotas (0, 1), igualdad sum(f) = 1; funcion -(rho_c - 1) / 0.45304582729454346;
+corte a los 3600 s (se mira el reloj antes de cada evaluacion). En cada evaluacion, ademas
+del gradiente, una simulacion con diagnosticos (s_c, CFL, rho y p minimas).
+
+Predicciones de Claude (ninguna medida del caso fuerte hecha todavia en esta sesion):
+1. 1b NO llega al corte de 60 min ni a las 200 iteraciones: SLSQP para antes, entre 60 y
+   300 evaluaciones. Apuesta debil (60 %). Apuesta concreta sobre la parada: estado 8
+   (la busqueda lineal no encuentra descenso), no estado 0, porque la funcion es
+   derivable solo a trozos.
+2. rho_c final por encima del punto de Adam (2.5919): entre 2.595 y 2.65. s_c entre 1.00
+   y 1.02.
+3. Las primeras evaluaciones BAJAN de 2.5919: el primer paso de SLSQP (hessiano inicial
+   identidad, gradiente de orden 1 en fracciones) es demasiado largo.
+4. Forma final: energia solo en los intervalos 9 a 24, maximo en el 24, del 25 al 36
+   cero exacto; entre 10 y 18 intervalos activos (fraccion > 1e-3; el punto de Adam
+   tiene 15).
+5. 1c: CFL maximo entre 0.28 y 0.33 (<= 0.4); rho y p minimas positivas.
+6. 1c, condiciones del simplex: dispersion de d rho_c / d P_k entre activos por debajo
+   de 1e-3 de lambda (Adam: 7e-2), pero NO por debajo de 1e-6 (`is_simplex_optimum`
+   falso); ningun apagado por encima de lambda en mas de 1e-3 de lambda.
+7. 1d (si se lanza): desde uniforme acaba en otro pulso (distancia maxima de fracciones
+   > 0.05 al de 1b) y con menos densidad (entre 2.50 y 2.59). Apuesta debil.
