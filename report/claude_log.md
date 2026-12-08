@@ -1652,3 +1652,27 @@ el notebook, actualizar `CLAUDE.md` y `README.md`, regenerar la entrega y etique
   numero de paginas no se ha comprobado.
 - Numeros del informe: comparados uno a uno con `results/*.json` y con el notebook. Las
   discrepancias estan en el informe final de la sesion; el `.tex` no se ha editado.
+
+## Cierre de la entrega: vocabulario, estructura y publicacion (2026-12-08, sesion autonoma, etiqueta `entrega-v1`)
+
+Prompt (resumen): dejar el repositorio con la estructura de la hoja de tareas y sin jerga de
+trabajo; no cambiar ningun numero ni relajar ningun test; del informe, solo los nombres de
+fichero de dos figuras; pytest completo, notebook de entrega regenerado y publicacion.
+
+- Vocabulario: la extension pasa a llamarse "la ampliacion" en textos, comentarios y mensajes;
+  grupo y partes de `run_all.py` y ficheros de `results/` con el prefijo `pulso_` (`git mv`).
+  La cadena de parada guardada en `pulso_fuerte.json` y `pulso_reinicio.json` se cambio igual
+  que en el codigo (una linea en cada fichero); ningun numero tocado.
+- Limpieza: retirados la carpeta de entrega y los cuatro resumenes de `report/` (siguen en el
+  historial de git). Lo esencial de reproducibilidad esta en el `README.md`; el detalle de las
+  limitaciones de la ampliacion ya no esta en un fichero propio (queda la seccion 7.8 del
+  notebook). `tools/build_notebook.py` deja el HTML junto al notebook de entrega.
+- Las figuras PNG no se han redibujado: ningun titulo ni rotulo llevaba el vocabulario retirado.
+- El notebook de trabajo no se ha vuelto a ejecutar: solo cambian textos y nombres; sus
+  salidas guardadas son las de antes.
+- `report/informe_tarea15.pdf` no esta en el repositorio y aqui no hay pdflatex. El `.tex`
+  conserva su texto (solo cambian los nombres de fichero de `pulso_fuerte.png` y
+  `pulso_slsqp.png`): mantiene tres recuadros por rellenar y el vocabulario anterior.
+- Numeros del informe comparados con `results/*.json` y con el notebook; las discrepancias
+  estan en el informe final de la sesion. El `.tex` no se ha editado.
+- pytest completo sobre el commit `86026a3`: `153 passed in 762.10s (0:12:42)`. Ninguna cota cambiada.
