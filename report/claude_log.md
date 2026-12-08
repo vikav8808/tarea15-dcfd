@@ -1570,4 +1570,13 @@ nueve medidas (portatil enchufado). Un proceso por medida, mediana de 3 repetici
   criterio (ii) y el 32 va al reves.
 - Prediccion 4: acierto en 64 (2765 MB); fallo en 32 (841, previsto 600-800) y en 16
   (364, previsto 150-250), y con checkpointing (171 y 178, previsto 60-150): no conte el
-  fijo de ~200 MB (120 MB con checkpointing).
+  fijo de ~200 MB (unos 170 MB con checkpointing).
+
+### Cierre de la sesion (2026-12-08, 20:15)
+
+- pytest completo sobre el codigo final: `147 passed in 671.08s (0:11:11)` (131 de
+  `giro-v1` mas 16 de `tests/test_cierre.py`). Ninguna cota cambiada.
+- Diferencias con `giro-v1` en ficheros que ya existian: `src/dcfd/drive.py` (118 lineas
+  anadidas al final, ninguna modificada), `run_all.py` (bloque del grupo `cierre` y una
+  linea del arranque cambiada para que `cierre` no se calcule por defecto) y este log.
+- Resumen: `report/cierre_giro.md`. `CLAUDE.md` y `README.md` no se han tocado.
