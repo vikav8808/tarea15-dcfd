@@ -129,8 +129,13 @@ def test_slsqp_time_limit_cuts_before_the_first_evaluation():
 def test_slsqp_weak_case_puts_all_the_energy_in_the_best_interval():
     """Caso debil (casi lineal) en la malla reducida: desde el reparto uniforme,
     SLSQP acaba con mas del 99 % de la energia en el intervalo que mas comprime
-    por si solo, y rho_c no queda por debajo del de ese intervalo."""
-    pr = _problem()
+    por si solo, y rho_c no queda por debajo del de ese intervalo.
+
+    Con E_tot = 1e-5, no con 1e-3: en esta malla y con 1e-3 los intervalos 9 y 10
+    casi empatan (cociente 0.9966) y el maximo NO es un vertice: SLSQP acaba en
+    una mezcla 20 % / 80 % que da mas densidad que el mejor intervalo solo
+    (3.25575e-3 frente a 3.25360e-3). Con 1e-5 el segundo queda en 0.937."""
+    pr = _problem(1e-5)
     K = pr["n_intervals"]
     single = jax.jit(lambda f: drive.central_density_of_power(pr, drive.interval_power(pr, f), checkpoint=False))
     G = np.array([float(single(jnp.asarray(np.eye(K)[k]))) for k in range(K)]) - 1.0

@@ -54,6 +54,8 @@ Tests a 2026-12-03: 104 (`pytest --collect-only`); a 2026-12-05: 111. Las cifras
 | 2026-12-05 | Notebook, problema A: "`vmap` no acelera apenas (465 s las 8 juntas frente a 74 s una sola)" | Cifras del 2026-12-02 que no estaban guardadas en ningun fichero de `results/` | Ya no valen: en la ejecucion completa la parte `opt_params` entera (dos optimizaciones individuales y el lote de 8) tardo 455 s, menos que el lote solo segun el texto | Al cuadrar el tiempo por parte de `run_all.py` con las cifras del notebook | `opt_params.json` y `opt_multistart.json` guardan el tiempo; medido: 269 s el lote y 72 s una sola (2.1 veces menos que 8 seguidas). Texto del notebook corregido |
 | 2026-12-05 | Fase 6.5: numeros del notebook frente a la ejecucion completa | La celda de coste y la conclusion 3 daban la memoria con checkpointing como "crece como la raiz (exponente 0.47), de 131 a 894 MB" | Eran medidas del tramo antiguo. Con el tramo sqrt(nsteps / 157): 35-153 MB y exponente ajustado 0.37; hasta 256 pasos el tramo es de 1 paso y la memoria casi no crece, asi que en el intervalo medido no se ve el crecimiento como la raiz | `results/cost.json` regenerado | Textos del notebook con los numeros nuevos; la recta de referencia "raiz de n" de `cost.png` no se ha tocado |
 | 2026-12-08 | Sesion de cierre del giro, punto 1a: SLSQP en el caso debil, con la regla de escribir la prediccion antes de medir | Claude probo la funcion nueva `drive.maximize_on_simplex` lanzandola directamente sobre el caso debil de produccion | Esa prueba ES la medida del punto 1a, y se hizo sin prediccion escrita: el punto 1a no tiene prediccion previa valida | Al ir a escribir la prediccion del punto 1 con el resultado ya en pantalla | Anotado aqui y en la seccion del punto 1; las predicciones de 1b, 1c y 1d se escribieron antes de ejecutar nada del caso fuerte. No se reconstruye una prediccion de 1a despues |
+| 2026-12-08 | Cierre del giro: test minimo de SLSQP en el caso debil (malla reducida 64 x 4, E_tot = 1e-3) | Test que exigia mas del 99 % de la energia en el mejor intervalo suelto | La premisa del test era falsa en esa malla: los intervalos 9 y 10 casi empatan (0.9966) y el maximo es una mezcla 20 % / 80 % (rho_c - 1 = 3.25575e-3 frente a 3.25360e-3 del mejor intervalo solo). SLSQP estaba bien; el test, no | El test fallo (fraccion 0.80) y se comparo rho_c de la mezcla con el del intervalo solo | No se toco la cota (99 %): el test usa E_tot = 1e-5, donde el segundo intervalo queda en 0.937 y el problema es lineal. El motivo esta en el docstring |
+| 2026-12-08 | Cierre del giro, punto 1: figura de la historia de SLSQP | Linea de "iteraciones" uniendo las evaluaciones hechas en los puntos que scipy pasa al callback | Con scipy 1.18 el callback recibe el punto de prueba con el que empieza la busqueda lineal, no el aceptado: la linea bajaba a 2.47 y parecia que SLSQP aceptaba pasos peores. Ademas, la rama de corte por tiempo de `maximize_on_simplex` habria devuelto uno de esos puntos de prueba | Al mirar la figura: iteraciones con rho_c menor que la partida | La figura dibuja cada evaluacion y el mejor valor hasta ese momento; con corte se devuelve la mejor evaluacion admisible. El corte no llego a actuar: los numeros guardados no cambian. El campo `iterations` del JSON sigue siendo el del callback |
 
 ## Comprobaciones con JAX real (2026-12-02, jax 0.12.1, CPU)
 - 54 tests pasan con
@@ -1403,3 +1405,51 @@ falla, la bajada del cociente puede venir del coste fijo por operacion de XLA en
 simulacion directa (que encarece el denominador) y no del trafico de memoria: en ese caso
 la hipotesis queda SIN establecer, aunque el cociente baje. Si se cumple mi prediccion 3
 (baja ckpt / forward pero no grad / forward), eso si apunta a la memoria.
+
+### Punto 1. Medido despues (`python run_all.py giro_slsqp`, 1169 s, enchufado)
+
+`results/giro_slsqp.json`, `results/giro_slsqp.png`. Lanzado con systemd-inhibit y nohup.
+
+       a) caso debil desde uniforme: 4 iteraciones, 4 evaluaciones, 22 s; estado 0
+          fraccion del intervalo 10: 1.000000; rho_c - 1 = 5.682362e-03; prueba superada: True
+       b) caso fuerte desde el punto de Adam: 32 iteraciones, 42 evaluaciones, 361 s; cortado por tiempo: False; estado 0
+          rho_c 2.591941 -> 2.595190; s_c 1.0089; CFL maximo 0.294 (en el camino 0.297); rho minima 0.1169, p minima 1.0000
+          simplex: activos [13, 17, 18, 20, 21, 22, 23, 24]; lambda = 0.02053; dispersion entre activos 5.8e-06 de lambda;
+          apagados por encima de lambda: [] (mayor exceso -1.2e-03 de lambda, intervalo 19); optimo del simplex (1e-6): False
+          distancia maxima de fracciones al punto de Adam: 0.0674
+       d) caso fuerte desde uniforme (tiempo disponible 4763 s): 67 iteraciones, 93 evaluaciones, 763 s; cortado: False; estado 0
+          rho_c 1.453046 -> 2.595190; s_c 1.0089; CFL maximo 0.294 (en el camino 0.375); rho minima 0.1169
+          simplex: mismos activos; dispersion 2.5e-05 de lambda; ningun apagado por encima (-1.2e-03, intervalo 19)
+          distancia maxima de fracciones al punto de b): 0.0000 (3.5e-5)
+
+    fracciones finales (b): 13: 0.0933, 17: 0.0706, 18: 0.1282, 20: 0.1091, 21: 0.0561,
+    22: 0.1500, 23: 0.0719, 24: 0.3208; las demas < 2e-13 (25 a 36: 0 exacto)
+    rho_c final: 2.5951899063 (b) y 2.5951899063 (d): difieren 6e-11
+
+- Ninguna de las dos ejecuciones se corto: el numero de evaluaciones (42 y 93) no depende
+  del reloj. El tiempo disponible de 1d si se calculo con el reloj, pero no llego a actuar.
+- Resultado: las dos partidas (punto de Adam y uniforme) acaban en el MISMO pulso
+  (fracciones a 3.5e-5, rho_c a 6e-11): rho_c = 2.59519, +0.13 % sobre el punto de Adam y
+  +5.35 % sobre el mejor cuadrado con un 1 % repartido (2.46332). Cumple las condiciones
+  de optimo del simplex a 5.8e-6 de lambda (2.5e-5 desde uniforme), no al 1e-6 que usa
+  `is_simplex_optimum`. Es un maximo local del simplex encontrado desde dos partidas; no
+  demuestra que sea el maximo global, y es de la malla de 256.
+- Casi degenerado: los apagados 14, 15, 16 y 19 tienen la derivada entre un 0.12 % y un
+  0.5 % por debajo de lambda.
+- Prediccion 1: acierto en que no llega al corte ni a 200 iteraciones; fallo en el numero
+  de evaluaciones (42, previsto 60-300) y en la apuesta concreta (estado 0, no 8).
+- Prediccion 2: acierto por poco (2.59519, previsto 2.595-2.65; s_c 1.0089). La mejora
+  sobre Adam es mucho menor de lo que sugeria el intervalo.
+- Prediccion 3: acierto (segunda evaluacion: 2.4747).
+- Prediccion 4: acierto en la forma (energia del 13 al 24, maximo en el 24, 25-36 cero
+  exacto); fallo en el numero de activos (8, previsto 10-18): el pulso es mas escalonado
+  que el de Adam, con huecos en 14-16 y 19.
+- Prediccion 5: acierto (CFL 0.294; rho minima 0.117, p minima 1.0000).
+- Prediccion 6: acierto (5.8e-6: por debajo de 1e-3 y por encima de 1e-6; ningun apagado
+  por encima de lambda).
+- Prediccion 7: FALLO. Desde uniforme no acaba en otro pulso ni con menos densidad:
+  acaba en el mismo.
+- 1a: sin prediccion previa (error de proceso anotado arriba).
+- Dos errores mios detectados al revisar (filas del 2026-12-08 en la tabla): la linea de
+  "iteraciones" de la primera version de la figura y la premisa del test de la malla
+  reducida. Tests nuevos: `tests/test_cierre.py`, 16 pasan en 19 s.

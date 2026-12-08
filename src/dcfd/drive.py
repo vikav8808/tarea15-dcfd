@@ -362,9 +362,11 @@ def maximize_on_simplex(problem, fractions0, scale, maxiter=200, ftol=1e-10, tim
 
     Devuelve un diccionario: `evaluations` (una fila por evaluacion: rho_c,
     loss, fractions, seconds y los diagnosticos), `iterations` (indice de la
-    evaluacion en la que queda cada iteracion), `fractions` (punto final: el de
-    SLSQP o, si se corto, el de la ultima iteracion completa), `cut`, `status`
-    y `message` de SLSQP."""
+    evaluacion hecha en el punto que scipy pasa al callback en cada iteracion;
+    OJO: con scipy 1.18 ese punto es el de prueba con el que empieza la busqueda
+    lineal, no el aceptado, asi que la historia fiable es la de evaluaciones),
+    `fractions` (punto final: el de SLSQP o, si se corto, la mejor evaluacion
+    admisible), `cut`, `status` y `message` de SLSQP."""
     import time
 
     from scipy.optimize import minimize
@@ -403,8 +405,9 @@ def maximize_on_simplex(problem, fractions0, scale, maxiter=200, ftol=1e-10, tim
         x = np.asarray(res.x, dtype=np.float64)
     except _TimeLimit:
         cut = True
-        last = next((i for i in reversed(iters) if i is not None), 0)
-        x = np.asarray(evals[last]["fractions"]) if evals else f0
+        ok = [e for e in evals if abs(sum(e["fractions"]) - 1.0) < 1e-9 and min(e["fractions"]) >= 0.0
+              and np.isfinite(e["rho_c"])]
+        x = np.asarray(max(ok, key=lambda e: e["rho_c"])["fractions"]) if ok else f0
     return dict(evaluations=evals, iterations=iters, fractions=x.tolist(), cut=cut,
                 n_evaluations=len(evals), n_iterations=len(iters),
                 status=None if res is None else int(res.status),

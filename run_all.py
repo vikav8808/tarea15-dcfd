@@ -2354,8 +2354,8 @@ def plot_giro_slsqp():
                 label=f"mejor cuadrado: {ref['square_rho_c']:.4f}")
     _giro_steps(ax, edges, K * np.array(ref["adam_fractions"]), color=COL["forward"],
                 label=f"Adam (211 iteraciones): {ref['adam_rho_c']:.4f}")
-    for name, r in d["runs"].items():
-        _giro_steps(ax, edges, K * np.array(r["fractions"]), color=colors[name],
+    for name, r in d["runs"].items():   # las dos pueden coincidir: la primera, mas gruesa
+        _giro_steps(ax, edges, K * np.array(r["fractions"]), color=colors[name], lw=3.0 if name == "adam" else 1.2,
                     label=f"{names[name]}: {r['final']['summary']['rho_c']:.4f}")
     ax.set_xlabel("tiempo, $t$")
     ax.set_ylabel(r"potencia, $P(t)\,/\,(E_\mathrm{tot}/T_p)$")
@@ -2368,14 +2368,13 @@ def plot_giro_slsqp():
         rho = np.array([e["rho_c"] for e in r["evaluations"]])
         n = np.arange(1, len(rho) + 1)
         ax.plot(n, rho, ".", color=colors[name], ms=3, alpha=0.5)
-        it = np.array([i for i in r["iterations"] if i is not None], dtype=int)
-        ax.plot(it + 1, rho[it], "-", color=colors[name],
+        ax.plot(n, np.maximum.accumulate(rho), "-", color=colors[name],
                 label=f"{names[name]} ({r['n_iterations']} iteraciones, {r['n_evaluations']} evaluaciones"
                       f"{', cortado por tiempo' if r['cut'] else ''})")
     ax.axhline(ref["adam_rho_c"], color=COL["forward"], lw=1, label="Adam")
     ax.axhline(ref["square_rho_c"], color=COL["vanleer"], lw=1, label="mejor cuadrado")
     ax.set_ylim(lo - 0.05, None)
-    ax.set_xlabel("evaluación (puntos: todas; línea: iteraciones)")
+    ax.set_xlabel("evaluación (puntos: cada una; línea: mejor hasta ese momento)")
     ax.set_ylabel(r"densidad central final, $\rho_c(T)$")
     ax.set_title("Historia de SLSQP")
     ax.legend(frameon=False, fontsize=7, loc="lower right")
@@ -2387,16 +2386,17 @@ def plot_giro_slsqp():
         c = r["final"]["simplex"]
         dd = np.array(c["d_rho_c_d_power"])
         act = np.array(c["active"]) - 1
+        ms = 8 if name == "adam" else 4
         ax.plot(k, dd, "-", color=colors[name], lw=1)
-        ax.plot(k[act], dd[act], "o", color=colors[name], ms=5,
+        ax.plot(k[act], dd[act], "o", color=colors[name], ms=ms,
                 label=f"{names[name]} (relleno: activos; dispersión {c['active_spread_over_multiplier']:.1e} $\\lambda$)")
         off = np.setdiff1d(np.arange(K), act)
-        ax.plot(k[off], dd[off], "o", color=colors[name], ms=5, mfc="w")
+        ax.plot(k[off], dd[off], "o", color=colors[name], ms=ms, mfc="w")
         ax.axhline(c["multiplier"], color=colors[name], ls=":", lw=1)
     ax.set_xlabel("intervalo $k$")
     ax.set_ylabel(r"$\partial\rho_c/\partial P_k$")
     ax.set_title("Derivadas por intervalo en el punto final (punteado: $\\lambda$)")
-    ax.legend(frameon=False, fontsize=7, loc="lower left")
+    ax.legend(frameon=False, fontsize=7, loc="center")
     fig.suptitle(rf"Pulso fuerte en el símplex, sin softmax ($E_\mathrm{{tot}} = {d['e_tot']:g}$, $K = {K}$, "
                  rf"256 × 4, {d['nsteps']} pasos)")
     _save(fig, "giro_slsqp.png")
