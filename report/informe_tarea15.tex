@@ -1,0 +1,724 @@
+% Compilar desde report/ con pdflatex (dos pasadas). Las figuras de resultados se leen de ../results/.
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage[export]{adjustbox}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+% Espanol: con babel si esta instalado (Overleaf lo tiene); si no, nombres a mano.
+\IfFileExists{spanish.ldf}{%
+  \usepackage[spanish,es-tabla,es-nodecimaldot]{babel}%
+}{%
+  \renewcommand{\figurename}{Figura}\renewcommand{\tablename}{Tabla}%
+  \renewcommand{\refname}{Bibliograf\'ia}\renewcommand{\abstractname}{Resumen}%
+  \hyphenpenalty=10000 \sloppy
+}
+
+\setlength{\parindent}{0pt}\setlength{\parskip}{1.5pt plus 1pt}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=0pt,topsep=2pt}
+\graphicspath{{../results/}{./}}
+\newcommand{\e}[2]{#1\times10^{#2}}
+\newcommand{\pd}[2]{\frac{\partial #1}{\partial #2}}
+
+\title{\vspace{-1.2cm}Tarea 15: CFD diferenciable con JAX y gradientes autom\'aticos en un solver de Euler 2D}
+\author{Nombre: Viktoria Kvartyuk Nyunina}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-1.2cm}
+\section*{Enunciado}
+\begin{quote}
+\textbf{Task 15 --- Differentiable CFD with JAX} (difficulty 8; software: JAX, Optax)
+\begin{itemize}
+\item \textbf{Goal:} use automatic differentiation through a solver to fit or optimize.
+\item \textbf{Methods:} JAX finite volume solver from Task 9; gradients with \texttt{jax.grad}
+through the time loop; fit an initial condition to a target final state, or optimize a parameter.
+\item \textbf{Claude Code workflow:} ask Claude to set up checkpointing for memory; verify
+gradients with finite differences.
+\item \textbf{Validation:} gradient error below 1e-6 relative; convergence of the optimization.
+\item \textbf{Deliverable:} optimization history, memory and time cost of the gradient.
+\end{itemize}
+\end{quote}
+
+\section*{Resumen}
+En este trabajo se usa la librería JAX para calcular los gradientes de una simulación de fluidos
+basada en un solver de las ecuaciones de Euler en 2D. El objetivo es resolver problemas de
+optimización, es decir, encontrar las condiciones que permitan llevar el fluido a un estado
+deseado.
+
+Los gradientes coinciden con los obtenidos mediante diferencias finitas, con un error relativo
+inferior a $10^{-6}$ en un estado suave, para incrementos entre $10^{-7}$ y $10^{-6}$. Su cálculo requiere un coste
+computacional equivalente a unas 11 simulaciones directas, entendiendo por simulación directa la
+resolución de las ecuaciones de Euler sin calcular los gradientes. Mediante la técnica denominada
+\emph{checkpointing}, para 256 pasos de tiempo el consumo de memoria se reduce de 5~GB a 50~MB y
+el coste baja a unas 6,5 simulaciones.
+
+Con estos gradientes se consigue recuperar los cuatro parámetros de un pulso de presión y
+reconstruir un campo de densidad inicial con 1024 incógnitas. Como ampliación, se optimiza la
+forma temporal de un pulso de calentamiento, que consigue comprimir un gas un 5\,\% más que el
+mejor pulso de potencia constante con la misma energía.
+
+\section*{Qué se ha supuesto}
+El enunciado deja varias cosas abiertas. Esto es lo que se ha supuesto para poder hacerlo:
+\begin{itemize}
+\item \textbf{El solver.} El enunciado parte del solver de la Tarea 9, que a su vez porta a JAX el
+de la Tarea 7. No estaban hechas, así que se ha escrito un solver que cumple lo que esas dos
+tareas piden del solver: esquema de segundo orden con separación dimensional y HLLC (Tarea 7), y
+\texttt{jit}, \texttt{vmap}, \texttt{lax.scan} y resultados iguales a NumPy a redondeo (Tarea 9).
+No se han hecho sus estudios propios (inestabilidades, tiempos en GPU, \texttt{float32}).
+\item \textbf{``Gradient error below 1e-6 relative.''} No dice relativo a qué ni con qué
+incremento de diferencias finitas. Se ha tomado el error del gradiente completo: la diferencia
+entre el gradiente de JAX y el de diferencias finitas centradas, dividida por el tamaño del
+gradiente de JAX. La función que se deriva es la distancia al cuadrado entre el estado final y el
+estado objetivo. El criterio se exige para tres incrementos: $10^{-6}$, $\e{3{,}2}{-7}$ y $10^{-7}$.
+\item \textbf{``Convergence of the optimization.''} No da criterio. Se ha tomado que la pérdida
+baje varios órdenes de magnitud y que se recupere la solución conocida (dentro del 1\,\% en el
+problema de parámetros). El objetivo se genera con el mismo solver y sin ruido.
+\item \textbf{``Memory and time cost of the gradient.''} Se miden la memoria y el tiempo de una
+ejecución del gradiente, sin contar la compilación inicial que hace JAX la primera vez. El tiempo
+se da en unidades de una simulación directa, y todo se mide en CPU.
+\item \textbf{Limitador y paso de tiempo.} El enunciado no los fija. Se usa un limitador suave
+(van Albada con $\varepsilon=10^{-8}$) para que la derivada exista, y un paso de tiempo fijo,
+calculado una vez al principio. Con un paso que cambiara durante la simulación, el número de pasos
+no se conocería de antemano y JAX no podría recorrerlos hacia atrás para calcular el gradiente.
+\item \textbf{Tamaño y precisión.} Mallas pequeñas (de $16\times16$ a $64\times64$ en las
+medidas y optimizaciones, hasta 128 celdas en las pruebas del solver y $256\times4$ en la
+ampliación, con comprobaciones hasta $1024\times4$), dominio periódico, gas ideal y precisión doble, para que todo se ejecute en un
+portátil.
+\end{itemize}
+
+\section*{El repositorio}
+Todo el trabajo está en \url{https://github.com/vikav8808/tarea15-dcfd}, en la rama
+\texttt{master}, y tiene la estructura que pide la hoja de tareas:
+
+\smallskip
+{\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.15\linewidth}p{0.82\linewidth}@{}}
+\toprule
+\textbf{Elemento} & \textbf{Qué contiene}\\
+\midrule
+\texttt{src/dcfd/} & El código, con un archivo para cada parte: la física y el flujo HLLC
+(\texttt{euler.py}), el solver y su versión con \emph{checkpointing} (\texttt{solver.py}), el mismo
+solver en NumPy para comparar (\texttt{numpy\_reference.py}), la solución exacta del tubo de Sod
+(\texttt{exact\_riemann.py}), los casos de prueba (\texttt{cases.py}), la comprobación del gradiente
+(\texttt{gradcheck.py}, \texttt{branches.py}), la medida de memoria y tiempo (\texttt{cost.py}),
+las dos optimizaciones y el hessiano (\texttt{optimize.py}) y la ampliación (\texttt{drive.py},
+\texttt{shock.py}).\\
+\addlinespace[2pt]
+\texttt{tests/} & 153 tests de \texttt{pytest}: soluciones exactas, conservación, convergencia,
+igualdad JAX--NumPy y gradientes.\\
+\addlinespace[2pt]
+\texttt{run\_all.py} & Recalcula los resultados y dibuja todas las figuras. \textbf{Nota:} la tarea
+base tarda unos 57 minutos; con la ampliación (\texttt{python run\_all.py pulso} y
+\texttt{python run\_all.py cierre}) son unas 4 horas en total.\\
+\addlinespace[2pt]
+\texttt{results/} & Lo que produce \texttt{run\_all.py}: los números (JSON) y las figuras de este
+informe.\\
+\addlinespace[2pt]
+\texttt{notebooks/} & El trabajo paso a paso, con código, texto y resultados.
+\texttt{tarea15\_entrega.ipynb} es autónomo (lleva el código dentro y se ejecuta en unos
+4 minutos, con mallas reducidas y los resultados completos incluidos); \texttt{tarea15.ipynb} es el de trabajo y usa el código de \texttt{src/}.\\
+\addlinespace[2pt]
+\texttt{report/} & Este informe y el registro de errores del asistente
+(\texttt{claude\_log.md}).\\
+\addlinespace[2pt]
+\texttt{CLAUDE.md}, \texttt{README.md} & Descripción del proyecto, convenios y cómo reproducirlo.\\
+\bottomrule
+\end{tabular}}
+\smallskip
+
+El informe, el notebook y el repositorio muestran el mismo trabajo de tres formas: el informe
+para leerlo, el notebook para verlo y ejecutarlo, y el repositorio para acceder a todos los
+resultados.
+
+\section{Introducción}
+Una simulación de fluidos dice qué ocurre a partir de unas condiciones dadas, pero muchas
+veces la pregunta es la contraria: qué condiciones producen el resultado que se busca. Un
+ejemplo es encontrar cómo hay que calentar un gas para que se comprima al máximo en un punto.
+Para responder hace falta el gradiente, que indica cuánto cambia el resultado al modificar los
+datos de entrada y, por tanto, en qué dirección hay que cambiarlos. La tarea consiste en
+calcular esos gradientes con la librería de Python JAX \cite{jax} a través de un solver de Euler
+en 2D, que calcula el estado del gas en cada punto y en cada instante. Después se comprueba que
+los gradientes son correctos comparándolos con gradientes calculados mediante diferencias
+finitas, y se usan para ajustar condiciones iniciales y optimizar parámetros.
+
+En esa comparación, el error es inferior a $10^{-6}$, que es el límite que pide el enunciado para
+dar por bueno el gradiente calculado. Este error solo se consigue para ciertos valores del
+incremento de las diferencias finitas (el incremento $h$), y se explica por qué falla fuera de
+ellos.
+
+También se utiliza la técnica de \emph{checkpointing} para reducir el uso de memoria de 5~GB a
+50~MB para 256 pasos de tiempo, y se queda en 153~MB para 2048 (esto se consigue guardando solo
+algunos estados intermedios de la simulación y recalculando el resto).
+
+Se resuelven dos problemas inversos, en los que se conoce el resultado final y se busca
+reconstruir su origen:
+\begin{itemize}
+\item Optimización de parámetros: se recuperan los cuatro parámetros (su amplitud, su posición en
+$x$, su posición en $y$ y su anchura) de un pulso de presión con un error de $\e{8}{-11}$.
+\item Reconstrucción de la condición inicial: se intenta recuperar la densidad inicial de un gas
+en 1024 celdas. Con Adam la reconstrucción es lenta en los detalles de celda a celda; con L-BFGS
+el campo se recupera hasta un error de $\e{3{,}5}{-7}$.
+\end{itemize}
+
+Para entender mejor el programa obtenido, se ha aplicado a un problema inspirado en la fusión
+por confinamiento inercial, en el que se optimiza la forma de un pulso de calentamiento para
+comprimir un gas. Con el gradiente se encuentra una forma de repartir la energía en el tiempo
+que comprime el gas un 5\,\% más que el mejor pulso de potencia constante, que es la opción
+más sencilla.
+
+\section{Planteamiento matemático}
+El planteamiento tiene dos partes. La primera es el solver de volúmenes finitos, que calcula cómo
+evoluciona el gas hasta su estado final. La segunda es el cálculo del gradiente en modo inverso,
+que recorre esa simulación hacia atrás para saber cómo influye el estado inicial en el resultado.
+
+\subsection{El solver}
+El solver sigue lo que piden las Tareas 7 y 9. Resuelve las ecuaciones de Euler, que expresan la conservación de
+la masa, de la cantidad de movimiento y de la energía, para un gas ideal sin viscosidad en un
+dominio cuadrado de lado 1, con condiciones periódicas en ambas direcciones. Las ecuaciones de
+conservación del problema quedan como:
+\begin{gather*}
+\pd{U}{t}+\pd{F}{x}+\pd{G}{y}=0\\[2pt]
+U=(\rho,\ \rho u,\ \rho v,\ E)\\[2pt]
+F=(\rho u,\ \rho u^2+p,\ \rho uv,\ (E+p)\,u),\qquad
+G=(\rho v,\ \rho uv,\ \rho v^2+p,\ (E+p)\,v)\\[2pt]
+p=(\gamma-1)\Bigl(E-\tfrac12\rho\,(u^2+v^2)\Bigr)
+\end{gather*}
+donde $U$ es el estado del gas y reúne las cantidades que se conservan (densidad, cantidad de
+movimiento en $x$ y en $y$, y energía total), $F$ es su flujo en el eje $x$ y $G$ el flujo en el
+eje $y$. $u$ y $v$ son las velocidades del gas, $p$ la presión y $\gamma$ el índice adiabático
+del gas (1,4 en la tarea base y 5/3 en la ampliación).
+
+El esquema es de volúmenes finitos y de segundo orden, el mismo que fija el enunciado para las
+Tareas 7 y 9. Tiene tres piezas:
+
+\medskip\noindent\textbf{Reconstrucción MUSCL} \cite{vanleer}. En cada celda se calcula una
+pendiente a partir de las diferencias con las celdas vecinas y con ella se extrapola el valor
+hasta las caras:
+\begin{gather*}
+a=W_i-W_{i-1},\qquad b=W_{i+1}-W_i,\qquad s_i=\phi(a,b)\\
+W_{i+1/2}^{L}=W_i+\tfrac12 s_i,\qquad W_{i+1/2}^{R}=W_{i+1}-\tfrac12 s_{i+1}
+\end{gather*}
+donde $W_i$ son los valores de la densidad, las velocidades y la presión en la celda $i$. Por
+otro lado, $a$ y $b$ son las diferencias de cada propiedad con la celda de la izquierda y con la
+de la derecha, y $W^L$ y $W^R$ son los valores a cada lado de la cara entre las celdas $i$ e
+$i+1$. La función $\phi$ es el limitador, que elige la pendiente de cada celda: inclinada donde
+el gas varía suavemente y casi plana junto a los saltos, para que la extrapolación no invente
+valores que no existen. La figura~\ref{fig:muscl} muestra el procedimiento.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.68\linewidth]{esquema_muscl.png}
+\caption{Reconstrucción MUSCL. A partir del valor medio de cada celda (gris) y de las diferencias
+$a$ y $b$ con las vecinas, se construye una recta con la pendiente limitada $s_i$ (morado). En la
+cara $i+\tfrac12$ se obtienen dos valores, $W^L$ y $W^R$, que son la entrada del flujo HLLC.}
+\label{fig:muscl}
+\end{figure}
+
+\medskip\noindent\textbf{Flujo HLLC} \cite{hllc}. En cada frontera entre celdas hay dos estados
+del gas, $W^L$ y $W^R$, uno por cada celda vecina. Esta discontinuidad define un problema de
+Riemann, y HLLC es un resolvedor de Riemann aproximado que calcula el flujo numérico en la cara,
+es decir, cuánta masa, cantidad de movimiento y energía pasan de una celda a otra. Supone que de
+la discontinuidad salen tres ondas: una hacia cada lado y, entre ellas, la discontinuidad de
+contacto. Según el signo de sus velocidades, el flujo es el del estado izquierdo, el del derecho
+o el de uno de los estados intermedios. Las velocidades de las ondas izquierda y derecha se
+obtienen con la estimación de Davis \cite{davis}:
+\[
+S_L=\min(u_L-c_L,\ u_R-c_R),\qquad S_R=\max(u_L+c_L,\ u_R+c_R)
+\]
+donde $c=\sqrt{\gamma p/\rho}$ es la velocidad del sonido, y $S_L$ y $S_R$ son las velocidades de
+esas dos ondas.
+
+\medskip\noindent\textbf{Tiempo.} MUSCL y HLLC resuelven la parte espacial: dicen cuánto gas
+entra y sale de cada celda. Falta la parte temporal, que es avanzar el estado un paso de tiempo
+$\Delta t$. Se hace por separado en cada dirección, con el método SSP-RK2 \cite{shuosher}, que es
+un Runge-Kutta de dos etapas y de segundo orden: primero se da un paso de prueba, se vuelve a
+calcular el ritmo de cambio en ese estado provisional y se avanza con la media de los dos.
+Además, este método no introduce oscilaciones nuevas. Las dos direcciones se combinan con la
+separación de Strang \cite{strang}:
+\[
+U^{n+1}=X(\Delta t/2)\;Y(\Delta t)\;X(\Delta t/2)\;U^{n}
+\]
+donde $X(\Delta t)$ e $Y(\Delta t)$ significan avanzar un tiempo $\Delta t$ solo en $x$ o solo en
+$y$. Se hace medio paso en $x$, uno entero en $y$ y otro medio en $x$. Esto último es debido a
+que si primero se hace un paso entero en $x$ y luego uno entero en $y$, la $y$ trabaja con un gas
+que ya se ha movido en $x$, pero la $x$ trabajó con uno que aún no se había movido en $y$. La $x$
+en ese caso estaría «adelantada». Al repartir la $x$ en dos mitades, una antes y otra después de
+la $y$, ese desfase se compensa y se mantiene el segundo orden.
+
+El paso de tiempo se elige con la condición CFL, que limita el tamaño del intervalo $\Delta t$
+para que, en un solo paso, una onda no recorra más de un porcentaje permitido de la celda:
+\[
+\Delta t=\frac{\mathrm{CFL}}{\max(|u|+c)/\Delta x+\max(|v|+c)/\Delta y}
+\]
+donde $\Delta x$ y $\Delta y$ son los tamaños de la celda y CFL $=0{,}3$. El paso se calcula una
+sola vez, con el estado inicial, y se mantiene fijo: así el número de pasos se conoce de antemano
+y el bucle se puede escribir como un \texttt{lax.scan}, que JAX sabe derivar en modo inverso. Así,
+partiendo del resultado y recorriendo el cálculo hacia atrás, se obtiene la derivada respecto a
+los miles de valores de entrada en una sola pasada, en lugar de una por cada uno.
+
+\subsection{Tipo de limitador}
+Se usa la forma suave de van Albada \cite{vanalbada},
+\[
+\phi(a,b)=\frac{(b^2+\varepsilon)\,a+(a^2+\varepsilon)\,b}{a^2+b^2+2\varepsilon},\qquad
+\varepsilon=10^{-8},
+\]
+donde $\varepsilon$ es un número pequeño que evita la división por cero en las zonas donde el gas
+es uniforme ($a=b=0$). Se escogió este limitador porque es derivable para todos los valores de $a$
+y $b$. Los limitadores clásicos, como minmod y van Leer, tienen un pico en $a=0$, donde la
+derivada no existe, y valen exactamente cero cuando $a$ y $b$ tienen signos opuestos, donde la
+derivada se anula. Se usa una variante que no anula la pendiente en los extremos, y por eso deja
+pequeñas sobreoscilaciones en los choques y se hace así porque a cambio el gradiente está bien
+definido en todos los puntos.
+
+\subsection{El gradiente}
+La segunda parte del trabajo consiste en calcular los gradientes de la simulación. Esta se
+obtiene aplicando $n$ pasos temporales consecutivos del solver:
+\[
+U^{k+1}=\Phi(U^{k})
+\]
+donde $\Phi$ representa un paso temporal y $U^k$ el estado del gas tras $k$ pasos.
+
+A partir del estado final se calcula una función de coste $L$. En la tarea base mide la
+diferencia respecto a un estado objetivo, es decir, el estado al que se quiere llegar:
+\[
+L=\sum_i\bigl(U^{n}_i-U^{\text{obj}}_i\bigr)^2
+\]
+En la ampliación, $L$ es la densidad en el centro del dominio al final de la simulación.
+
+El objetivo es calcular $\partial L/\partial U^0$, es decir, cómo influye cada valor del estado
+inicial ($U^0$) en el coste final ($L$). De esta forma el gradiente permite determinar cómo
+modificar las condiciones iniciales para acercar la simulación al resultado deseado.
+
+\textbf{Modo inverso.} El gradiente se calcula recorriendo la simulación hacia atrás con la regla
+de la cadena. Para ello se usa un vector adjunto, $\lambda$, que tiene un valor por cada número
+del estado del gas. En cada paso, ese valor dice cuánto cambiaría la función de coste $L$ si se
+modificara ese número del estado en ese instante. El vector se calcula primero para el estado
+final, donde es inmediato porque $L$ depende directamente de él, y después se va actualizando
+paso a paso hacia atrás:
+\[
+\lambda^n=\pd{L}{U^n},\qquad
+\lambda^{k}=\Bigl(\pd{\Phi}{U}(U^k)\Bigr)^{\!\top}\lambda^{k+1},\qquad
+\pd{L}{U^0}=\lambda^0
+\]
+donde $\partial\Phi/\partial U$ es el jacobiano de un paso de tiempo, es decir, cómo cambia el
+estado de salida de un paso al modificar el de entrada. Cada actualización traslada la influencia
+un paso más atrás: si se sabe cuánto influye en $L$ el estado $k+1$, y cuánto influye el estado
+$k$ en el $k+1$, multiplicando ambas cosas se obtiene cuánto influye en $L$ el estado $k$. Al
+llegar al primer paso, $\lambda^0$ es el gradiente buscado.
+
+La ventaja de este método es que basta una sola pasada hacia atrás para obtener la derivada
+respecto a todas las incógnitas a la vez. Con diferencias finitas harían falta dos simulaciones
+por cada incógnita.
+
+El inconveniente es que, para retroceder un paso, hay que conocer el estado $U^k$ que tenía el
+gas en ese instante. Por eso hay que guardar todos los estados intermedios durante la simulación,
+y la memoria crece en proporción al número de pasos $n$.
+
+Finalmente, se usa la técnica llamada \emph{checkpointing} \cite{griewank}. Para reducir la
+memoria, se guarda el estado solo cada $m$ pasos. Al retroceder, cada tramo de $m$ pasos se vuelve
+a calcular a partir del estado guardado más cercano. Se cambia la memoria por tiempo de cálculo.
+Eligiendo bien $m$, la memoria crece como la raíz cuadrada del número de pasos en lugar de
+proporcionalmente.
+
+\subsection{Cómo se valida un gradiente}
+Se compara el valor obtenido del gradiente con el obtenido por diferencias finitas centradas de
+incremento $h$. Esta técnica tiene un error separado en dos partes: el de truncamiento, que crece
+con $h^2$, y el de redondeo, que crece al disminuir $h$ (es proporcional a
+$\epsilon_\text{máq}/h$, donde $\epsilon_\text{máq}\approx10^{-16}$ es la precisión del
+ordenador). El error total es mínimo cerca de
+$h\approx\epsilon_\text{máq}^{1/3}\approx\e{6}{-6}$. Como ese valor es solo orientativo y depende
+de la función, la comparación se hace para varios $h$ y no para uno solo.
+
+\section{Implementación}
+El código son funciones puras que trabajan en precisión doble (float64, unas 16 cifras), para que
+el redondeo no estropee la comparación con diferencias finitas.
+
+Que todos los tests pasen solo garantiza que el código funciona correctamente en los casos que se
+han probado. No demuestra que esté libre de errores en otras situaciones. Para verificar que los
+tests del flujo HLLC detectaban errores de verdad, se estropeó la fórmula del código a propósito
+y se comprobó si los tests fallaban. Con uno de esos errores, en el flujo de energía, todos
+seguían pasando: los casos que comprobaban eran demasiado sencillos para notarlo. Para cubrir ese
+hueco se añadieron tests que comparan el flujo con valores calculados a mano en estados más
+generales, y que sí detectan el error.
+
+\section{Validación del código}
+Antes de usar el código hay que comprobar que hace lo que debe. Se valida en dos pasos: primero
+el solver, comparándolo con casos de los que se conoce la respuesta, y después el gradiente,
+comparándolo con diferencias finitas.
+
+\subsection{El solver}
+Si el solver calculara mal la evolución del gas, el gradiente también saldría mal, así que es lo
+primero que se comprueba. Se hacen tres pruebas:
+\begin{itemize}
+\item \textbf{Tubo de Sod:} se compara el resultado de la simulación con la solución analítica
+exacta \cite{toro}. Con 100 celdas, el error en la densidad es de $\e{5{,}3}{-3}$ con van Leer y
+de $\e{6{,}2}{-3}$ con van Albada (un 16\,\% mayor).
+\item \textbf{Orden de convergencia:} se comprueba cómo mejora la precisión al aumentar el número
+de celdas. El orden medido sube de 1,5 con las mallas más gruesas (de 16 a 32 celdas) a 1,9 con
+van Leer y 2,1 con van Albada entre 64 y 128 celdas.
+\item \textbf{Conservación:} la masa, la cantidad de movimiento y la energía totales se mantienen
+prácticamente constantes, con un error relativo de $10^{-16}$.
+\end{itemize}
+
+\subsection{El gradiente}
+Para comprobar el gradiente obtenido se mide lo mucho que se aleja el estado final de la
+simulación de un estado objetivo (un estado del gas conocido, que sirve de referencia). Para
+cuantificar cuánto se aleja se usa el cuadrado de la distancia entre ambos estados, y se usa el
+cuadrado para quitar la influencia del signo. Esta distancia se deriva con respecto a las 1024
+incógnitas de un estado inicial suave (malla espacial de $16\times16$ y un tiempo final de
+$T=0{,}1$ repartido en 20 pasos), y el resultado se compara componente a componente con
+diferencias finitas.
+
+En la figura~\ref{fig:grad} se muestra la evolución del error con distintos valores del
+incremento $h$. El gradiente de JAX no depende de ningún incremento: se calcula una vez y es
+siempre el mismo. Las diferencias finitas sí dependen de él. Si $h$ es demasiado grande, la
+diferencia finita deja de parecerse a la derivada (y además aparecen los cambios de fórmula de
+HLLC). Si es demasiado pequeño, el cambio en el resultado es tan minúsculo que se pierde en el
+redondeo del ordenador. Por ello dicho valor no es evidente, y la comparación se repite para
+varios valores de $h$.
+
+Si el gradiente de JAX estuviera mal, el error sería el mismo para cualquier $h$ y la curva se
+quedaría plana. Si está bien, el error baja mucho en un intervalo de $h$ y solo sube en los
+extremos, por culpa de las diferencias finitas. Es lo segundo lo que se observa
+(figura~\ref{fig:grad}, izquierda).
+
+\begin{figure}[!ht]
+\centering
+\adjincludegraphics[valign=c,trim={{0.6662\width} {0.0000\height} {0.0000\width} {0.0885\height}},clip,width=0.42\linewidth]{gradcheck.png}\hspace{0.02\linewidth}
+\adjincludegraphics[valign=c,trim={{0.3376\width} {0.0000\height} {0.3338\width} {0.0885\height}},clip,width=0.42\linewidth]{gradcheck.png}
+\caption{Error relativo del gradiente automático frente a diferencias finitas, según el
+incremento $h$. Izquierda: gradiente completo (1024 componentes); la banda gris es el intervalo de
+$h$ donde se exige el requisito, y la curva gris, el mismo cálculo con el esquema sin separación
+de Strang. Derecha: derivada en una dirección aleatoria, en un gas en reposo con un pulso de
+presión, con los tres limitadores.}
+\label{fig:grad}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{El requisito se cumple.} Con incrementos $h=10^{-6}$, $\e{3{,}2}{-7}$ y $10^{-7}$
+los errores son $\e{4{,}4}{-7}$, $\e{5{,}9}{-8}$ y $\e{8{,}5}{-8}$, todos por debajo de $10^{-6}$.
+El más justo queda a un factor 2,3 del límite.
+\item \textbf{El incremento importa.} El valor que recomiendan los manuales (la raíz cúbica de la
+precisión de la máquina, unos $\e{6}{-6}$) está pensado para funciones suaves, y esta no lo es
+del todo: el flujo HLLC cambia de fórmula según el signo de las velocidades de onda. Si al mover
+una entrada una cantidad $h$ alguna cara cambia de fórmula, la diferencia finita mezcla las dos y
+da un valor intermedio, mientras que JAX da la derivada exacta en el punto. Con ese $h$ el error
+es $\e{2{,}0}{-6}$, y procede de 80 de las 1024 componentes, que concentran el 99,98\,\% del
+error; en las demás, el error típico es $\e{5}{-11}$. Por eso el requisito se comprueba con
+incrementos más pequeños, entre $10^{-7}$ y $10^{-6}$, que se fijaron tras ver este
+comportamiento.
+\item \textbf{El limitador importa} (figura~\ref{fig:grad}, derecha). En un gas en reposo, minmod
+y van Leer están justo en su pico, y la derivada que dan se desvía de las diferencias finitas
+hasta un 10\,\% y un 21\,\%, sin que ningún $h$ lo arregle. Con van Albada el error baja hasta
+$\e{1{,}6}{-9}$. Esta medida es la derivada en una dirección; la del gradiente completo en reposo se
+comenta en las limitaciones.
+\item \textbf{Caso largo} (287 pasos, con frentes ya empinados; $h$ entre $10^{-7}$ y $10^{-5}$).
+En la dirección del gradiente el error es menor que $\e{3}{-8}$. En una dirección aleatoria llega a
+$\e{2}{-6}$ para algún $h$ de la ventana del requisito, así que ahí no siempre se cumple. El
+gradiente con \emph{checkpointing} coincide con el normal hasta $10^{-15}$.
+\end{itemize}
+
+\section{Resultados}
+\subsection{Coste del gradiente}
+Calcular el gradiente tiene un coste. Para recorrer la simulación hacia atrás hay que guardar
+todos los estados intermedios, y si no se hace nada la memoria que eso ocupa es descomunal: crece
+con cada paso de tiempo hasta dejar de caber en el ordenador. El \emph{checkpointing} reduce ese
+consumo guardando solo algunos estados y recalculando el resto, lo que en principio se paga con
+más tiempo de cálculo. Se trata de encontrar un equilibrio entre las dos cosas. En este apartado
+se mide cuánta memoria y cuánto tiempo cuesta el gradiente, con y sin \emph{checkpointing}, y se
+compara con lo que cuesta una simulación directa (figura~\ref{fig:cost}).
+
+\begin{figure}[!ht]
+\centering
+\adjincludegraphics[valign=c,trim={{0.3334\width} {0.0000\height} {0.3376\width} {0.0900\height}},clip,width=0.42\linewidth]{cost.png}\hspace{0.02\linewidth}
+\adjincludegraphics[valign=c,trim={{0.6624\width} {0.0000\height} {0.0000\width} {0.0900\height}},clip,width=0.42\linewidth]{cost.png}
+\caption{Coste del gradiente en una malla $64\times64$, con y sin \emph{checkpointing}.
+Izquierda: memoria. Derecha: tiempo por ejecución, sin contar la compilación.}
+\label{fig:cost}
+\end{figure}
+En una malla $64\times64$:
+\begin{itemize}
+\item \textbf{Memoria sin \emph{checkpointing}}: 19,6~MB por paso de tiempo, es decir, 157
+estados, porque de cada paso se guardan todos los valores intermedios. Con 256 pasos son 5~GB; 2048 pasos pedirían unos 40~GB.
+\item \textbf{Memoria con \emph{checkpointing}}: 50~MB con 256 pasos (cien veces menos) y
+153~MB con 2048. Con tramos de un paso solo se guardan los 256 estados (32~MB) y los valores
+intermedios de un único paso (19,6~MB).
+\item \textbf{Tiempo}: el gradiente cuesta entre 11,0 y 11,3 simulaciones directas. Con
+\emph{checkpointing} cuesta 6,4--6,5 cuando el tramo es de un paso (hasta 256 pasos) y 9,3--9,6
+con tramos de 2 a 4 pasos. Que sea más rápido con \emph{checkpointing}, aunque recalcula más, no
+era lo esperado, y la causa no se ha identificado.
+\end{itemize}
+
+\subsection{Optimizar parámetros}
+Se parte de un gas en reposo con un pulso de presión gaussiano de amplitud, posición y anchura
+desconocidas. Los cuatro parámetros se recuperan con Adam \cite{adam}, de la librería Optax (tasa de
+aprendizaje 0,02, 400 iteraciones), minimizando la distancia al
+cuadrado entre el estado final simulado y el estado objetivo, dividida por su valor inicial para
+que la pérdida empiece en 1. En 81 iteraciones los cuatro parámetros están dentro del 1\,\%; al
+final el error es $\e{8}{-11}$ y la pérdida baja de 1 a $\e{3}{-19}$. Desde otros 8 puntos
+de partida aleatorios, con las mismas iteraciones, converge siempre, con un error final algo mayor
+(entre $\e{3}{-10}$ y $\e{8}{-9}$).
+
+\subsection{Ajustar una condición inicial: un campo de densidad}
+Ahora las incógnitas son las 1024 densidades iniciales de una malla $32\times32$ y el dato es el
+estado final. Con 1000 iteraciones de Adam la pérdida baja de 1 a $\e{2{,}4}{-7}$ y el error de
+la densidad baja 42 veces, a $\e{2{,}3}{-3}$ (figura~\ref{fig:optB}). A partir de ahí el error se
+estanca, aunque la pérdida siga bajando.
+
+\begin{figure}[!ht]
+\centering
+\adjincludegraphics[valign=c,trim={{0.0000\width} {0.0000\height} {0.7584\width} {0.0000\height}},clip,width=0.44\linewidth]{opt_field.png}\hspace{0.02\linewidth}
+\adjincludegraphics[valign=c,trim={{0.7400\width} {0.0000\height} {0.0000\width} {0.0000\height}},clip,width=0.44\linewidth]{opt_field.png}
+\caption{Optimización utilizando el método de Adam. Izquierda: la pérdida baja más de seis
+órdenes, pero el error de la densidad recuperada se estanca. Derecha: el error que queda es de
+longitud de onda corta.}
+\label{fig:optB}
+\end{figure}
+
+La explicación está en el hessiano, que mide cómo cambia la pérdida según la dirección en la que
+se modifica la solución. Cerca del mínimo, algunas direcciones son mucho menos sensibles que
+otras: los autovalores del hessiano van de $\e{5{,}7}{-7}$ a 0,37, lo que supone un número de
+condición de $\e{6{,}4}{5}$.
+
+Las direcciones menos sensibles corresponden a variaciones de densidad entre celdas próximas. El
+esquema las suaviza durante la simulación, así que el estado final es muy poco sensible a ellas y
+el gradiente las corrige despacio.
+
+Para solucionar esto se prueban dos cosas. Añadir una penalización de suavidad reduce el error a
+$\e{1{,}5}{-4}$. Usar la curvatura mediante L-BFGS \cite{lbfgs} lo reduce a $\e{3{,}1}{-5}$ en
+1000 iteraciones y a $\e{3{,}5}{-7}$ en 3000.
+
+Hay que matizar la comparación: Adam usa pasos cada vez más pequeños, y eso lo frena antes de
+tiempo. Con pasos de tamaño constante su error baja a $\e{1{,}1}{-3}$, la mitad. Aun así, los
+otros dos métodos siguen siendo claramente mejores.
+
+\section{Ampliación: optimizar un pulso de calentamiento}
+\subsection{Problema}
+En fusión inercial el combustible se comprime calentando su exterior. No importa solo cuánta
+energía se usa, sino cómo se reparte en el tiempo: si se da toda de golpe, sale un choque fuerte
+que calienta el gas y lo hace más difícil de comprimir \cite{nuckolls}. Aquí se plantea una
+versión sencilla de ese problema, y se usa el gradiente para encontrar el mejor reparto.
+
+Se parte de un gas en reposo ($\rho=p=1$, $\gamma=5/3$) en una malla de $256\times4$, y se
+calienta una franja estrecha en el borde, $x=0$. Las ondas que produce el calentamiento salen
+hacia los dos lados y, como el dominio es periódico, se encuentran en el centro ($x=0{,}5$),
+donde comprimen el gas.
+
+El calentamiento se añade a la ecuación de la energía como una fuente:
+\[
+\pd{E}{t}+\dots=P(t)\,g(x)
+\]
+donde $P(t)$ es la potencia en cada instante y $g(x)$ indica la zona que se calienta (una
+gaussiana de anchura 0,03). Como el gas se calienta, el paso de tiempo fijo se elige más pequeño
+que el que daría el estado inicial (2480 pasos); así el CFL no pasa de 0,3 durante la simulación.
+
+La ventana de calentamiento, de duración $T_p=0{,}45$, se divide en $K=36$ intervalos, con
+potencia constante en cada uno. Se buscan las 36
+potencias que consiguen la mayor densidad en el centro al final, gastando siempre la misma
+energía total:
+\begin{equation}
+\max_{P_1,\dots,P_K}\ \rho_c(T)\qquad\text{con}\qquad
+\sum_{k}P_k\,\Delta t_k=E_\text{tot},\quad P_k\geq0,
+\end{equation}
+donde $\rho_c(T)$ es la densidad media en $|x-0{,}5|<0{,}02$ en $T=0{,}5$ y $E_\text{tot}=0{,}8$
+(algo más de la mitad de la energía interna inicial del gas). El módulo de la ampliación no
+modifica el solver base.
+
+\subsection{Resultado}
+La tabla~\ref{tab:pulso} compara el pulso que encuentra el gradiente con otros más sencillos,
+todos con la misma energía. Para cada uno se da la densidad que alcanza el centro del gas, que es
+lo que se quiere hacer máximo, y la entropía, que indica cuánto se ha calentado el gas por los
+choques. Calentar de forma uniforme apenas comprime (1,453). El mejor pulso de potencia
+constante, elegido entre 666 posibles, llega a 2,468. El pulso optimizado con el gradiente
+alcanza 2,595, un 5,1\,\% más. La tabla es importante porque muestra dos cosas: que el gradiente
+encuentra una solución mejor que cualquiera de las sencillas, y por qué lo es. Su entropía es la
+más baja (1,009 frente a 1,072), es decir, comprime el gas sin calentarlo de más.
+
+\begin{table}[!ht]
+\centering\small
+\begin{tabular}{lccc}
+\toprule
+Pulso (misma energ\'ia) & $\rho_c(T)$ & Entrop\'ia central $p/\rho^\gamma$ & Sobre el cuadrado\\
+\midrule
+Reparto uniforme & 1,453 & --- & ---\\
+Mejor pulso cuadrado (de 666) & 2,468 & 1,072 & ---\\
+Mejor rampa lisa (3 par\'ametros) & 2,505 & 1,029 & $+1{,}5\,\%$\\
+Adam, 211 iteraciones (sin converger) & 2,592 & 1,009 & $+5{,}0\,\%$\\
+SLSQP en el s\'implex & \textbf{2,595} & 1,009 & $+5{,}1\,\%$\\
+\bottomrule
+\end{tabular}
+\caption{Densidad central final con distintos pulsos, malla de 256 celdas.}
+\label{tab:pulso}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+\adjincludegraphics[valign=c,trim={{0.0000\width} {0.4794\height} {0.6684\width} {0.0519\height}},clip,width=0.40\linewidth]{pulso_fuerte.png}\hspace{0.02\linewidth}
+\adjincludegraphics[valign=c,trim={{0.6623\width} {0.0000\height} {0.0000\width} {0.5206\height}},clip,width=0.40\linewidth]{pulso_fuerte.png}\\[3pt]
+\adjincludegraphics[valign=c,trim={{0.0000\width} {0.0000\height} {0.6684\width} {0.5206\height}},clip,width=0.40\linewidth]{pulso_fuerte.png}\hspace{0.02\linewidth}
+\adjincludegraphics[valign=c,trim={{0.3316\width} {0.0000\height} {0.3377\width} {0.5206\height}},clip,width=0.40\linewidth]{pulso_fuerte.png}
+\caption{Mejor pulso cuadrado frente al pulso optimizado con el gradiente.}
+\label{fig:pulso}
+\end{figure}
+
+La figura~\ref{fig:pulso} tiene cuatro gráficas. Arriba a la izquierda, la potencia de
+calentamiento a lo largo del tiempo: en naranja el mejor pulso cuadrado y en azul el optimizado
+(aquí, el de Adam). Arriba a la derecha, la entropía en el centro del gas, que con el cuadrado sube
+mucho más. Abajo, la presión en cada posición $x$ y en cada instante $t$ para los dos pulsos: las
+bandas claras son las ondas que viajan hacia el centro. El cuadrado lanza un solo choque y el
+optimizado, varias ondas que llegan juntas.
+
+La tabla~\ref{tab:pulso} y la figura~\ref{fig:pulso} resumen el resultado. La explicaci\'on
+f\'isica es la que se esperaba:
+\begin{itemize}
+\item El pulso cuadrado lanza un choque de Mach 1,5. El choque sube la entrop\'ia (a 1,072), y
+un gas con m\'as entrop\'ia tiene menos densidad a la misma presi\'on.
+\item El pulso optimizado reparte la energ\'ia en varios escalones, m\'as altos hacia el final. Lanza un frente d\'ebil
+(Mach 1,1) seguido de ondas de compresi\'on que llegan juntas al centro. La entrop\'ia casi no
+cambia (1,009) y la misma energ\'ia comprime m\'as.
+\item Una rampa lisa de tres parámetros se queda en $+1{,}5\,\%$, lejos del $+5\,\%$ del pulso
+libre; no se ha probado un pulso liso con más libertad.
+\end{itemize}
+
+\subsection{?`Es un m\'aximo?}
+Que el pulso mejore no garantiza que sea el mejor posible, ya que el optimizador podría haberse
+detenido antes de alcanzar el máximo. Encontrar ese máximo es importante porque permite obtener un
+resultado independiente de la configuración del optimizador y extraer conclusiones físicas. Para
+comprobarlo, se utiliza una condición que todo máximo debe cumplir.
+
+En un m\'aximo con la energ\'ia fijada, mover un poco de energ\'ia de un intervalo encendido a
+otro no puede mejorar nada. Eso exige que $\partial\rho_c/\partial P_k$ valga lo mismo, $\lambda$,
+en todos los intervalos activos, y que sea menor o igual en los apagados.
+
+\begin{figure}[H]
+\centering
+\adjincludegraphics[valign=c,trim={{0.0000\width} {0.0000\height} {0.6738\width} {0.0804\height}},clip,width=0.40\linewidth]{pulso_slsqp.png}\hspace{0.02\linewidth}
+\adjincludegraphics[valign=c,trim={{0.6566\width} {0.0000\height} {0.0000\width} {0.0804\height}},clip,width=0.423\linewidth]{pulso_slsqp.png}
+\caption{Optimización de las fracciones de energía con SLSQP. Izquierda: pulsos obtenidos; las
+dos optimizaciones, que parten de puntos distintos, acaban en el mismo. Derecha: cuánto aumenta
+la densidad central al añadir energía a cada intervalo; en los encendidos coincide con $\lambda$
+(línea punteada). En la leyenda, «mejor cuadrado: 2,4633» es el cuadrado con un 1\,\% de la energía
+repartida, no el de la tabla~\ref{tab:pulso}.}
+\label{fig:slsqp}
+\end{figure}
+
+La primera versi\'on (potencias $=$ \texttt{softmax}$(\theta)$, optimizada con Adam y L-BFGS) no
+lo cumpl\'ia: las derivadas de los activos difer\'ian un 7\,\%. La raz\'on es que con
+\texttt{softmax} la derivada respecto a $\theta_k$ lleva un factor $f_k$, y un intervalo casi
+apagado ya no se puede volver a encender. Se cambi\'o a optimizar las fracciones directamente,
+con sus restricciones, con SLSQP \cite{slsqp} (figura~\ref{fig:slsqp}):
+\begin{itemize}
+\item Las derivadas de los 8 intervalos activos coinciden a $\e{6}{-6}\,\lambda$ y ning\'un
+apagado supera $\lambda$.
+\item Partiendo del punto de Adam (42 evaluaciones) y del reparto uniforme (93) se llega al
+mismo pulso: fracciones iguales a $\e{3{,}5}{-5}$.
+\item Al refinar la malla la ventaja se mantiene: $+5{,}35\,\%$, $+5{,}67\,\%$ y $+5{,}32\,\%$
+con 256, 512 y 1024 celdas. Aqu\'i la referencia es el cuadrado con un 1\,\% de la energ\'ia
+repartida por los dem\'as intervalos (2,463 en 256 celdas), que es el que se evalu\'o en las tres mallas. En 512 y
+1024 celdas los pulsos se eval\'uan sin volver a optimizarlos.
+\item El gradiente de este problema coincide con diferencias finitas por debajo de $10^{-6}$ en el caso
+fuerte para $h=10^{-5}$ y $10^{-6}$ (no se midieron pasos menores), y los modos directo e inverso
+coinciden a $10^{-14}$.
+\end{itemize}
+
+Como comprobaci\'on, con una energ\'ia mucho menor ($E_\text{tot}=1{,}2\times10^{-3}$, con otra
+ventana de tiempo y 24 intervalos) el problema es casi lineal y la
+respuesta se sabe sin optimizar: toda la energ\'ia en el intervalo cuya onda llega al centro
+justo en $T$ ($t^*=T-0{,}5/c_0=0{,}113$). El optimizador acaba ah\'i.
+
+\section{Limitaciones y dificultades}
+\begin{itemize}
+\item \textbf{Precisión del gradiente:} el error exigido solo se consigue para determinados
+incrementos de las diferencias finitas, y con el gas en reposo el gradiente completo no lo cumple con
+el mayor de los tres ($\e{1{,}6}{-6}$ con $h=10^{-6}$). En la ampliación, con un caso de menor intensidad, no se
+alcanza el límite de error debido a los errores de redondeo numérico.
+\item \textbf{Óptimo local:} el pulso de calentamiento encontrado no garantiza ser el mejor
+posible. Además, algunos intervalos de calentamiento tienen resultados muy parecidos, por lo que
+su selección puede cambiar según la malla utilizada o el método de optimización.
+\item \textbf{Falta de convergencia con la malla:} el resultado aumenta un 1\,\% al pasar de 256 a
+1024 celdas. Esta diferencia es mayor que la existente entre los métodos de optimización SLSQP y
+Adam (0,13\,\%).
+\item \textbf{Simplificación del modelo:} la fuente de calor no representa un láser real, ya que
+calienta una zona fija y no tiene en cuenta efectos como la absorción o la ablación. Además,
+utiliza una geometría plana.
+\end{itemize}
+
+\section{Conclusiones}
+El gradiente calculado con JAX a través del solver coincide con el de diferencias finitas por
+debajo de $10^{-6}$ en un estado suave, para incrementos entre $10^{-7}$ y $10^{-6}$ y con un
+limitador suave; fuera
+de ese intervalo, la diferencia se debe a las diferencias finitas. Calcularlo cuesta lo mismo que
+unas 11 simulaciones directas y ocupa 5~GB con 256 pasos; con \emph{checkpointing} son unas 6,5
+simulaciones y 50~MB. Con
+él se recuperan los cuatro parámetros de un pulso de presión, con un error de $\e{8}{-11}$, y un
+campo de densidad de 1024 incógnitas, con un error de $\e{3{,}5}{-7}$ usando L-BFGS. En la
+ampliación, el gradiente encuentra un pulso de calentamiento que comprime el gas un 5\,\% más que
+el mejor pulso de potencia constante, porque lo calienta menos. Queda pendiente explicar por qué
+el gradiente tarda menos con \emph{checkpointing}, y repetir la ampliación con mallas más finas y pulsos
+con más libertad.
+
+\section{Uso de LLMs}
+El trabajo se ha hecho con Claude (Anthropic).
+\begin{itemize}
+\item \textbf{Código, tests y notebook.} Los escribió Claude Code a partir de un plan por pasos:
+solver, gradiente y su comprobación, medida del coste, optimizaciones y ampliación. Cada paso se
+cerró con sus tests antes de empezar el siguiente.
+\item \textbf{Informe.} Claude redactó un primer borrador a partir de los resultados. Después lo
+he reescrito y revisado yo, sección a sección, y los números se han contrastado con los ficheros
+de \texttt{results/} en una revisión aparte.
+\item \textbf{Errores del LLM.} Están en \texttt{report/claude\_log.md}, con cómo se detectó cada
+uno. Algunos: (1) el primer solver no cumplía lo que piden las Tareas 7 y 9; se vio al releer el
+enunciado punto por punto. (2) La memoria se medía mal, porque el valor se heredaba del proceso
+padre; se vio porque salía idéntica en doce medidas distintas. (3) Claude predijo que el gradiente
+costaría de 2 a 4 simulaciones, y son 11. (4) El hessiano tenía un factor 2 de más. (5) Con
+\texttt{softmax}, el optimizador se paró en un punto que no era un máximo; se vio al comprobar la
+condición de máximo. (6) Unos tests del flujo HLLC no detectaban un error introducido a propósito.
+\item \textbf{Lo aprendido.} Lo que da el asistente no se puede dar por bueno sin medirlo: casi
+todos estos errores tenían buen aspecto y solo aparecieron al comprobarlos con un test, una
+segunda medida o el enunciado.
+\end{itemize}
+
+
+\begin{thebibliography}{99}\footnotesize\setlength{\itemsep}{0pt}
+\bibitem{toro} E. F. Toro, \emph{Riemann Solvers and Numerical Methods for Fluid Dynamics},
+3.\textsuperscript{a} ed., Springer, 2009.
+\bibitem{vanleer} B. van Leer, ``Towards the ultimate conservative difference scheme V'',
+\emph{J. Comput. Phys.} 32, 101--136, 1979.
+\bibitem{vanalbada} G. D. van Albada, B. van Leer, W. W. Roberts, ``A comparative study of
+computational methods in cosmic gas dynamics'', \emph{Astron. Astrophys.} 108, 76--84, 1982.
+\bibitem{hllc} E. F. Toro, M. Spruce, W. Speares, ``Restoration of the contact surface in the
+HLL-Riemann solver'', \emph{Shock Waves} 4, 25--34, 1994.
+\bibitem{davis} S. F. Davis, ``Simplified second-order Godunov-type methods'',
+\emph{SIAM J. Sci. Stat. Comput.} 9(3), 445--473, 1988.
+\bibitem{shuosher} C.-W. Shu, S. Osher, ``Efficient implementation of essentially
+non-oscillatory shock-capturing schemes'', \emph{J. Comput. Phys.} 77, 439--471, 1988.
+\bibitem{strang} G. Strang, ``On the construction and comparison of difference schemes'',
+\emph{SIAM J. Numer. Anal.} 5(3), 506--517, 1968.
+\bibitem{griewank} A. Griewank, A. Walther, \emph{Evaluating Derivatives}, 2.\textsuperscript{a}
+ed., SIAM, 2008.
+\bibitem{adam} D. P. Kingma, J. Ba, ``Adam: a method for stochastic optimization'', ICLR, 2015.
+\bibitem{lbfgs} D. C. Liu, J. Nocedal, ``On the limited memory BFGS method for large scale
+optimization'', \emph{Math. Program.} 45, 503--528, 1989.
+\bibitem{slsqp} D. Kraft, ``A software package for sequential quadratic programming'',
+informe DFVLR-FB 88-28, 1988.
+\bibitem{nuckolls} J. Nuckolls, L. Wood, A. Thiessen, G. Zimmerman, ``Laser compression of
+matter to super-high densities: thermonuclear (CTR) applications'', \emph{Nature} 239,
+139--142, 1972.
+\bibitem{jax} J. Bradbury et al., \emph{JAX: composable transformations of Python+NumPy
+programs}, 2018.
+\end{thebibliography}
+\end{document}
