@@ -1,6 +1,7 @@
-# Tarea 15 — CFD diferenciable con JAX
+# Tarea 15: CFD diferenciable con JAX y gradientes automáticos en un solver de Euler 2D
 
-**Autora:** Viktoria Kvartyuk Nyunina
+Nombre: Viktoria Kvartyuk Nyunina
+
 **Asignatura:** Métodos Numéricos Avanzados, Máster en Ciencia y Tecnología Nuclear (UPM); trabajo «CFD con LLMs» (prof. Pedro Velarde)  
 **Qué hace:** deriva con `jax.grad` a través de un solver de volúmenes finitos de Euler 2D (MUSCL + HLLC + SSP-RK2), verifica ese gradiente con diferencias finitas, mide su coste en memoria y tiempo, y lo usa para resolver dos problemas inversos (4 parámetros de un pulso y la densidad inicial completa). Como ampliación, optimiza la forma temporal de un pulso de calentamiento de energía fija para comprimir el centro del dominio.
 **Entrega:** `notebooks/tarea15_entrega.ipynb` (autocontenido y ejecutado), su copia de lectura `notebooks/tarea15_entrega.html` y el informe `report/informe_tarea15.tex` con su PDF `report/informe_tarea15.pdf` (se compila desde `report/` con dos pasadas de pdflatex; lee las figuras de `results/`); etiqueta `entrega-v1` de <https://github.com/vikav8808/tarea15-dcfd>.
@@ -50,6 +51,18 @@ scipy 1.18.1, matplotlib 3.11.2, jupyter 1.1.1 y nbconvert 7.17.2; `requirements
 las versiones exactas usadas (salida de `pip freeze` del entorno de trabajo).
 
 ## Reproducibilidad
+
+**Aviso de tiempos** (portátil, CPU, enchufado): los cálculos completos de `run_all.py`
+(`python run_all.py`, `python run_all.py pulso` y `python run_all.py cierre`) tardan en total
+unas 4 horas; los tests (`pytest -q`), unos 12 minutos; el notebook de entrega
+(`python tools/build_notebook.py`), unos 4 minutos. Con batería, hasta un 60 % más.
+
+Qué hace cada carpeta: `src/dcfd` es el código (solver, gradiente, coste, optimización y
+ampliación); `tests` lo comprueba con `pytest`; `tools` guarda los programas auxiliares
+(generador del notebook de entrega y pruebas de mutación); `results` recibe los números y
+las figuras que calcula `run_all.py`, que son los que leen el notebook y el informe;
+`notebooks` contiene el notebook de trabajo y el de entrega con su HTML; `report`, el informe
+y el registro de errores del asistente. El detalle está en la tabla de «Estructura».
 
 - `python run_all.py` regenera los numeros y figuras de la base en `results/` (57 min);
   `python run_all.py pulso` (2 h 50 min) y `python run_all.py cierre` (unos 28 min), los de la

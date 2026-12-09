@@ -137,9 +137,10 @@ def build():
     # --- cabecera y cita del repositorio
     assert "".join(cells[0]["source"]).startswith("# Tarea 15"), "la celda 0 ya no es la cabecera"
     header = _cell("markdown", textwrap.dedent(f"""\
-        # Tarea 15 — CFD diferenciable con JAX
+        # Tarea 15: CFD diferenciable con JAX y gradientes automáticos en un solver de Euler 2D
 
-        **Autora:** Viktoria Kvartyuk
+        Nombre: Viktoria Kvartyuk Nyunina
+
         **Trabajo:** «CFD con LLMs» (prof. Pedro Velarde)
         **Asignatura:** Métodos Numéricos Avanzados (Máster en Ciencia y Tecnología Nuclear, Universidad Politécnica de Madrid)
         **Fecha:** diciembre de 2026 (entrega: 9 de diciembre de 2026)"""))
