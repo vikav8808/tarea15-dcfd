@@ -30,13 +30,16 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
   (`solve_b_lbfgs`), espectro del hessiano (`H = 2 J^T J / N`), modelo cuadratico,
   CFL a lo largo de la optimizacion y coste del gradiente
 - `tools/mutate_hllc.py`  pruebas de mutacion del flujo HLLC sobre una copia temporal
+- `tools/esquema_muscl.py`  dibuja `results/esquema_muscl.png` (esquema explicativo de MUSCL, figura 1 del
+  informe; no es un resultado del solver); lo llama `run_all.py` (parte `esquema_muscl`)
 - `tools/build_notebook.py`  genera y ejecuta (en una carpeta vacia fuera del repositorio)
   `notebooks/tarea15_entrega.ipynb` y lo exporta a `notebooks/tarea15_entrega.html`; esos ficheros no se editan a mano
 - `tests/`  pytest (153 tests, ~11 min: 117 de la base, 16 de `test_drive.py`, 4 de `test_shock.py` y 16 de
   `test_cierre.py`; `test_build_notebook.py` comprueba los numeros del notebook contra `results/`) · `run_all.py` regenera todas las figuras en
-  `results/` (~57 min; grupos `validacion`, `gradiente`, `coste`, `optimizacion`; `--lista`)
+  `results/` (~57 min la base: grupos `validacion`, `gradiente`, `coste`, `optimizacion`; unas 4 horas con
+  `run_all.py pulso` y `run_all.py cierre`; `--lista`)
 - `report/`  `claude_log.md` (registro de errores y medidas) e `informe_tarea15.tex`, el informe, con su PDF
-  (`informe_tarea15.pdf`): es un entregable (se compila desde `report/` con dos pasadas de pdflatex; lee las
+  (`informe_tarea15.pdf`, 13 paginas): es un entregable (se compila desde `report/` con dos pasadas de pdflatex; lee las
   figuras de `../results/`; su texto no se edita sin que lo pida la autora; en este equipo no hay pdflatex)
 - `notebooks/tarea15.ipynb`  notebook de trabajo: importa `src/dcfd` (no copia codigo);
   `QUICK = True` (< 5 min) lee de `results/*.json` los numeros de la configuracion completa
@@ -117,7 +120,7 @@ Entregables: historia de la optimizacion y coste en memoria y tiempo del gradien
 - Fuera de Linux no hay `VmHWM`: `cost.memory_available()`; `run_all.py` y el notebook
   avisan y usan los ficheros guardados.
 - `python run_all.py <parte>` recalcula una parte; `--solo-figuras` redibuja desde `results/`.
-  Partes: `sod`, `convergence`, `pulse`, `gradcheck`, `gradcheck_limiters`, `gradcheck_eps`,
+  Partes: `sod`, `convergence`, `pulse`, `esquema_muscl` (solo dibuja), `gradcheck`, `gradcheck_limiters`, `gradcheck_eps`,
   `gradcheck_long`, `cost`, `cost_segment`, `opt_params`, `opt_field`, `opt_hessian`
   (necesita `opt_field.json`), `opt_lbfgs`, `toro123`, `cfl_history`.
 

@@ -2104,6 +2104,21 @@ def plot_pulso_rampa():
     _save(fig, "pulso_fuerte_rampa.png")
 
 
+def _no_compute():
+    """Para las partes que solo dibujan (no hay nada que calcular)."""
+
+
+def plot_esquema_muscl():
+    """Figura 1 del informe: esquema explicativo de la reconstruccion MUSCL.
+    No es un resultado del solver; la dibuja tools/esquema_muscl.py."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("esquema_muscl", ROOT / "tools" / "esquema_muscl.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.dibujar(OUT / "esquema_muscl.png")
+
+
 def _no_plot():
     pass
 
@@ -2638,6 +2653,8 @@ PARTS = {
                     "convergence_<limitador>.txt, convergence.png"),
     "pulse": ("validacion", compute_pulse, plot_pulse, "pulse.png"),
     "toro123": ("validacion", compute_toro123, _no_plot, "toro123.json"),
+    "esquema_muscl": ("validacion", _no_compute, plot_esquema_muscl,
+                      "esquema_muscl.png (esquema explicativo, figura 1 del informe; tools/esquema_muscl.py)"),
     # --- gradiente
     "gradcheck": ("gradiente", compute_gradcheck, plot_gradcheck,
                   "gradcheck.json, gradcheck.txt, gradcheck.png"),
