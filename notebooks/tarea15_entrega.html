@@ -7802,8 +7802,8 @@ a.anchor-link {
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h1 id="Tarea-15-%E2%80%94-CFD-diferenciable-con-JAX">Tarea 15 — CFD diferenciable con JAX<a class="anchor-link" href="#Tarea-15-%E2%80%94-CFD-diferenciable-con-JAX">¶</a></h1><p><strong>Autora:</strong> Viktoria Kvartyuk
-<strong>Trabajo:</strong> «CFD con LLMs» (prof. Pedro Velarde)
+<h1 id="Tarea-15:-CFD-diferenciable-con-JAX-y-gradientes-autom%C3%A1ticos-en-un-solver-de-Euler-2D">Tarea 15: CFD diferenciable con JAX y gradientes automáticos en un solver de Euler 2D<a class="anchor-link" href="#Tarea-15:-CFD-diferenciable-con-JAX-y-gradientes-autom%C3%A1ticos-en-un-solver-de-Euler-2D">¶</a></h1><p>Nombre: Viktoria Kvartyuk Nyunina</p>
+<p><strong>Trabajo:</strong> «CFD con LLMs» (prof. Pedro Velarde)
 <strong>Asignatura:</strong> Métodos Numéricos Avanzados (Máster en Ciencia y Tecnología Nuclear, Universidad Politécnica de Madrid)
 <strong>Fecha:</strong> diciembre de 2026 (entrega: 9 de diciembre de 2026)</p>
 </div>
@@ -7820,7 +7820,7 @@ a.anchor-link {
 la configuración completa, y se ejecuta sin ningún otro fichero (Restart &amp; Run All;
 unos 4 minutos con <code>QUICK = True</code>). La sección 7 (la ampliación) no se recalcula: muestra
 resultados y figuras ya calculados, incrustados aquí. Se genera de forma automática
-(<code>tools/build_notebook.py</code>, 2026-12-08, commit <code>de84506</code>) a partir del repositorio del trabajo,
+(<code>tools/build_notebook.py</code>, 2026-12-09, commit <code>bb16514</code>) a partir del repositorio del trabajo,
 <a href="https://github.com/vikav8808/tarea15-dcfd">https://github.com/vikav8808/tarea15-dcfd</a> (etiqueta <code>entrega-v1</code>), donde están además:</p>
 <ul>
 <li><code>tests/</code>: los tests de <code>pytest</code> (soluciones exactas, conservación, orden de
@@ -10009,8 +10009,8 @@ configuración en un proceso nuevo). Para leer el trabajo se puede saltar a la
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p><strong>Datos de la configuración completa.</strong> La celda siguiente contiene, comprimidos, los
 ficheros de resultados que genera <code>python run_all.py</code> en el repositorio
-(<code>gradcheck.json</code>, <code>cost.json</code>, <code>opt_params.json</code>, <code>opt_multistart.json</code>, <code>opt_field.json</code>, <code>opt_hessian.json</code>, <code>opt_cost.json</code>, <code>pulso_fuerte.json</code>, <code>pulso_slsqp.json</code>, <code>pulso_rampa_lisa.json</code>, <code>pulso_simplex.json</code>, <code>pulso_malla.json</code>, <code>pulso_grad.json</code>, <code>pulso_medidas.json</code>), tal como estaban el 2026-12-08 en el
-commit <code>de84506</code>. Al ejecutarla se escriben en <code>_dcfd_results/</code>. Con <code>QUICK = True</code> el
+(<code>gradcheck.json</code>, <code>cost.json</code>, <code>opt_params.json</code>, <code>opt_multistart.json</code>, <code>opt_field.json</code>, <code>opt_hessian.json</code>, <code>opt_cost.json</code>, <code>pulso_fuerte.json</code>, <code>pulso_slsqp.json</code>, <code>pulso_rampa_lisa.json</code>, <code>pulso_simplex.json</code>, <code>pulso_malla.json</code>, <code>pulso_grad.json</code>, <code>pulso_medidas.json</code>), tal como estaban el 2026-12-09 en el
+commit <code>bb16514</code>. Al ejecutarla se escriben en <code>_dcfd_results/</code>. Con <code>QUICK = True</code> el
 notebook muestra esos números junto a los que calcula en vivo en mallas reducidas.</p>
 </div>
 </div>
@@ -10023,7 +10023,7 @@ notebook muestra esos números junto a los que calcula en vivo en mallas reducid
 <div class="jp-InputPrompt jp-InputArea-prompt">In [12]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Generado por tools/build_notebook.py el 2026-12-08 (commit de84506). No editar a mano.</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Generado por tools/build_notebook.py el 2026-12-09 (commit bb16514). No editar a mano.</span>
 <span class="c1"># Contenido: results/*.json de la configuracion completa, json -&gt; zlib -&gt; base64.</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">base64</span><span class="o">,</span><span class="w"> </span><span class="nn">json</span><span class="o">,</span><span class="w"> </span><span class="nn">zlib</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
@@ -21444,21 +21444,21 @@ reposo | vanleer    | 4.4e-02, 2.3e-02, 9.2e-03
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>   forward 128 pasos: 0.113 s, pico 329 MB (base 272 MB)
+<pre>   forward 128 pasos: 0.176 s, pico 327 MB (base 270 MB)
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>   grad 128 pasos: 1.265 s, pico 3038 MB (base 272 MB)
+<pre>   grad 128 pasos: 2.464 s, pico 3037 MB (base 271 MB)
 </pre>
 </div>
 </div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>   grad_ckpt 128 pasos: 0.779 s, pico 503 MB (base 271 MB)
+<pre>   grad_ckpt 128 pasos: 1.720 s, pico 507 MB (base 271 MB)
 </pre>
 </div>
 </div>
@@ -21473,8 +21473,8 @@ reposo | vanleer    | 4.4e-02, 2.3e-02, 9.2e-03
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>Medido en este notebook:
  pasos | t sim (s) | t grad (s) | t ckpt (s) | grad/sim | ckpt/sim | pico sim | pico grad | pico ckpt | añadida grad | añadida ckpt   (memoria en MB)
-   128 |    0.1130 |      1.265 |      0.779 |     11.2 |      6.9 |      329 |      3038 |       503 |         2529 |           39
-memoria tras importar JAX, antes de compilar: 271-272 MB | medido con el equipo enchufado: ['True']
+   128 |    0.1764 |      2.464 |      1.720 |     14.0 |      9.8 |      327 |      3037 |       507 |         2527 |           43
+memoria tras importar JAX, antes de compilar: 270-271 MB | medido con el equipo enchufado: ['False']
 
 Barrido completo (results/cost.json):
  pasos | t sim (s) | t grad (s) | t ckpt (s) | grad/sim | ckpt/sim | pico sim | pico grad | pico ckpt | añadida grad | añadida ckpt   (memoria en MB)
@@ -22084,7 +22084,7 @@ umbral relativo al autovalor maximo | autovalores por debajo | fraccion del erro
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
 <pre>medido aqui: malla 16 x 16, 20 pasos (mediana de 5 llamadas, sin compilacion)
-  problema B:   256 incognitas -&gt;    13.7 ms por gradiente
+  problema B:   256 incognitas -&gt;    60.0 ms por gradiente
 
 Comparacion A frente a B, 32 x 32 y 39 pasos (results/opt_cost.json):
   problema A:     4 incognitas -&gt;   110.4 ms por gradiente
@@ -22937,7 +22937,7 @@ coste: gradiente / simulacion = 8.4 (debil), 9.4 (fuerte, con checkpointing); si
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Tiempo total de ejecucion del notebook: 214 s (QUICK = True)
+<pre>Tiempo total de ejecucion del notebook: 387 s (QUICK = True)
 </pre>
 </div>
 </div>
